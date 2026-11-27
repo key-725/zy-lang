@@ -56,3 +56,9 @@ export const 词法错误 = (msg: string, line: number, col: number, fix: string
   new 中语错误({ kind: '词法错误', message: msg, line, col, fix, lineText, sourcePath });
 export const 语法错误 = (msg: string, line: number, col: number, fix: string, lineText = '', sourcePath: string | null = null) =>
   new 中语错误({ kind: '语法错误', message: msg, line, col, fix, lineText, sourcePath });
+/** 便利构造：语义错误 */
+export const 语义错误 = (msg: string, line: number, col: number, fix: string, lineText = '', sourcePath: string | null = null) =>
+  new 中语错误({ kind: '语义错误', message: msg, line, col, fix, lineText, sourcePath });
+/** 便利构造：运行时错误 */
+export const 运行时错误 = (msg: string, fix: string, line = 0, col = 0, lineText = '', sourcePath: string | null = null) =>
+  new 中语错误({ kind: '运行时错误', message: msg, line, col, fix, lineText, sourcePath });

@@ -14,6 +14,8 @@ import { tokenize } from '../lexer/lexer.ts';
 import { parseProgram } from '../parser/parser.ts';
 import { dumpAST } from '../ast/dump.ts';
 import { 中语错误 } from '../errors.ts';
+import { 解释器 } from '../interp/interp.ts';
+import { 启动REPL } from './repl.ts';
 
 const VERSION = '0.1.0';
 
@@ -52,8 +54,8 @@ function main(argv: string[]): number {
     return 0;
   }
   if (cmd === 'repl') {
-    console.error('「中语 repl」依赖解释器，将在 M3 里程碑交付，当前请使用 ast / check。');
-    return 1;
+    启动REPL();
+    return 0;
   }
   if (!cmd || !['run', 'check', 'ast'].includes(cmd)) {
     usage();
@@ -83,8 +85,10 @@ function main(argv: string[]): number {
       console.log(dumpAST(程序));
       return 0;
     }
-    // run：执行器尚未在 M2 交付
-    console.error('「中语 run」依赖执行器，将在 M3 里程碑交付，当前请使用 ast / check。');
+    if (cmd === 'run') {
+      new 解释器({ 工作目录: process.cwd() }).运行(程序);
+      return 0;
+    }
     return 1;
   } catch (e) {
     打印错误(e);
