@@ -1,0 +1,16 @@
+{
+  "name": "zy-lang",
+  "version": "0.1.0",
+  "description": "中语（Zy）—— 一门用中文写代码的脚本语言",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.6"
+  },
+  "scripts": {
+    "test": "node tools/run-tests.mjs",
+    "test:unit": "node tools/run-tests.mjs unit",
+    "test:e2e": "node tools/run-tests.mjs e2e",
+    "parse": "node src/cli/main.ts ast"
+  }
+}
