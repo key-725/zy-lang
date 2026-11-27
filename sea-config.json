@@ -1,0 +1,5 @@
+{
+  "main": "tmp/中语-bundle.cjs",
+  "output": "tmp/sea-prep.blob",
+  "disableExperimentalSEAWarning": true
+}

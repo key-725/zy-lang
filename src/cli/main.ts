@@ -96,4 +96,12 @@ function main(argv: string[]): number {
   }
 }
 
-process.exit(main(process.argv.slice(2)));
+// SEA（单文件可执行）兼容：注入后 process.argv 首位是 node.exe，
+// 其后依次是 .zy 文件路径与原参数；系统 node 下退回标准行为。
+const 参数 = new Set(['--version', '-v', 'repl', 'run', 'check', 'ast']);
+let argv: string[];
+if (process.argv.length >= 3 && 参数.has(process.argv[1])) argv = process.argv.slice(1);
+else if (process.argv.length >= 3 && 参数.has(process.argv[2])) argv = process.argv.slice(2);
+else argv = process.argv.slice(2);
+process.exit(main(argv));
+
