@@ -1,0 +1,95 @@
+#!/usr/bin/env node
+/**
+ * 中语命令行工具。
+ * 用法：
+ *   中语 run <文件.zy>     运行程序（执行器在 M3 里程碑交付）
+ *   中语 check <文件.zy>   语法检查
+ *   中语 ast <文件.zy>     打印 AST 树（肉眼检查）
+ *   中语 repl              交互式解释器（M3 交付）
+ *   中语 --version         版本号
+ * 退出码：0 成功 / 1 程序或文件错误 / 2 用法错误
+ */
+import * as fs from 'node:fs';
+import { tokenize } from '../lexer/lexer.ts';
+import { parseProgram } from '../parser/parser.ts';
+import { dumpAST } from '../ast/dump.ts';
+import { 中语错误 } from '../errors.ts';
+
+const VERSION = '0.1.0';
+
+function 读文件(p: string): string {
+  try {
+    return fs.readFileSync(p, 'utf8');
+  } catch {
+    throw new 中语错误({ kind: '运行时错误', message: '无法读取文件「' + p + '」', line: 0, col: 0, fix: '请确认路径存在且是 UTF-8 编码的 .zy 文件' });
+  }
+}
+
+function 打印错误(e: unknown): void {
+  if (e instanceof 中语错误) {
+    console.error(e.format());
+  } else if (e instanceof Error) {
+    console.error('中语：' + e.message);
+  } else {
+    console.error('中语：' + String(e));
+  }
+}
+
+function usage(): void {
+  console.error('用法：中语 <命令> [文件.zy]');
+  console.error('命令：');
+  console.error('  run <文件>      运行程序');
+  console.error('  check <文件>    语法检查');
+  console.error('  ast <文件>      打印 AST 树');
+  console.error('  repl            交互式解释器');
+  console.error('  --version       显示版本');
+}
+
+function main(argv: string[]): number {
+  const cmd = argv[0];
+  if (cmd === '--version' || cmd === '-v') {
+    console.log('中语 v' + VERSION);
+    return 0;
+  }
+  if (cmd === 'repl') {
+    console.error('「中语 repl」依赖解释器，将在 M3 里程碑交付，当前请使用 ast / check。');
+    return 1;
+  }
+  if (!cmd || !['run', 'check', 'ast'].includes(cmd)) {
+    usage();
+    return 2;
+  }
+  const file = argv[1];
+  if (!file) {
+    console.error('中语：缺少文件参数');
+    usage();
+    return 2;
+  }
+  let src: string;
+  try {
+    src = 读文件(file);
+  } catch (e) {
+    打印错误(e);
+    return 1;
+  }
+  try {
+    const toks = tokenize(src, file);
+    const 程序 = parseProgram(toks, file);
+    if (cmd === 'check') {
+      console.log('语法正确：' + file);
+      return 0;
+    }
+    if (cmd === 'ast') {
+      console.log(dumpAST(程序));
+      return 0;
+    }
+    // run：执行器尚未在 M2 交付
+    console.error('「中语 run」依赖执行器，将在 M3 里程碑交付，当前请使用 ast / check。');
+    return 1;
+  } catch (e) {
+    打印错误(e);
+    return 1;
+  }
+}
+
+process.exit(main(process.argv.slice(2)));

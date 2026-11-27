@@ -1,0 +1,542 @@
+/**
+ * 中语递归下降解析器。
+ * 输入：token 流（含 换行/缩进/反缩进）；输出：AST 程序。
+ * 语句以换行为界；块由缩进定义；表达式按 OPERATOR_PRECEDENCE。
+ */
+import type { Token } from '../lexer/lexer.ts';
+import type { 程序, 语句, 表达式, 参数定义 } from '../ast/ast.ts';
+import { OPERATOR_PRECEDENCE, BINARY_OPERATORS } from '../langdef/tokens.ts';
+import { 语法错误 } from '../errors.ts';
+
+/** 块结束 token 集合 */
+
+export function parseProgram(tokens: Token[], sourcePath: string | null = null): 程序 {
+  const p = new Parser(tokens, sourcePath);
+  return p.parse();
+}
+
+/**
+ * 解析单个表达式（插值内部用）。
+ * token 流末尾无换行/反缩进/文件结束，需显式校验消费完整。
+ */
+export function parseSingleExpression(tokens: Token[], sourcePath: string | null = null): 表达式 {
+  const p = new Parser(tokens, sourcePath);
+  const e = p.parseExpression();
+  if (!p.is('文件结束')) {
+    p.err('插值内容必须是单个表达式', '把插值里的多语句改成单个表达式', p.cur);
+  }
+  return e;
+}
+
+class Parser {
+  private toks: Token[];
+  private pos = 0;
+  private path: string | null;
+
+  constructor(toks: Token[], path: string | null) {
+    this.toks = toks;
+    this.path = path;
+  }
+
+  private peek(off = 0): Token {
+    const i = Math.min(this.pos + off, this.toks.length - 1);
+    return this.toks[i];
+  }
+  private get cur(): Token { return this.peek(); }
+
+  private adv(): Token {
+    const t = this.toks[this.pos];
+    if (this.pos < this.toks.length - 1) this.pos++;
+    return t;
+  }
+
+  private err(msg: string, fix: string, t: Token): never {
+    throw 语法错误(msg, t.line, t.col, fix, this.lineText(t.line), this.path);
+  }
+
+  /** 获取某行源码文本（错误格式用）——解析器没有源码，统一返回空 */
+  private lineText(_line: number): string {
+    return '';
+  }
+
+  private is(kind: string, value?: string | number | null): boolean {
+    const t = this.cur;
+    if (t.kind !== kind) return false;
+    if (value !== undefined && t.value !== value) return false;
+    return true;
+  }
+
+  private eat(kind: string, value?: string | number | null): Token {
+    const t = this.cur;
+    if (!this.is(kind, value)) {
+      this.err(
+        '期望 ' + (value !== undefined ? '「' + value + '」' : kind + ' token') +
+        '，却遇到 ' + (t.kind === '文件结束' ? '文件结束' : (t.value != null ? '「' + t.value + '」' : t.kind)),
+        '请按语法补全或修正此处',
+        t
+      );
+    }
+    return this.adv();
+  }
+
+  private match(kind: string, value?: string | number | null): boolean {
+    if (this.is(kind, value)) { this.adv(); return true; }
+    return false;
+  }
+
+  parse(): 程序 {
+    const statements = this.parseBlock(true);
+    return { statements, sourcePath: this.path };
+  }
+
+  /** 解析一段语句，直到文件结束或反缩进。
+   *  同行块：调用时 cur 不是 换行/反缩进/文件结束 → 冒号后同行已有内容，
+   *  则只解析一条语句（块到行尾结束）。 */
+  private parseBlock(topLevel: boolean): 语句[] {
+    const stmts: 语句[] = [];
+    // 同行块：冒号后同行已有内容（cur 不是 换行/缩进/反缩进/文件结束）
+    if (!topLevel && !this.is('换行') && !this.is('缩进') && !this.is('反缩进') && !this.is('文件结束')) {
+      stmts.push(this.parseStatement());
+      return stmts;
+    }
+    // 消费换行与块起始缩进
+    while (this.is('换行')) this.adv();
+    if (!topLevel && this.is('缩进')) this.adv();
+    for (;;) {
+      while (this.is('换行')) this.adv();
+      if (this.is('文件结束')) break;
+      if (!topLevel && this.is('反缩进')) break;
+      if (topLevel && this.is('反缩进')) {
+        this.err('多余的缩进取消（反缩进）出现在顶层', '请检查括号或缩进是否配对', this.cur);
+      }
+      stmts.push(this.parseStatement());
+    }
+    return stmts;
+  }
+
+  /** 预扫描：当前是否是以「标识符」开头的赋值目标链 + 赋值等号 */
+  private looksLikeAssign(): boolean {
+    const t = this.toks[this.pos];
+    if (!t || t.kind !== '标识符') return false;
+    let i = this.pos + 1;
+    for (;;) {
+      const n = this.toks[i];
+      if (!n) return false;
+      if (n.kind === '赋值等号') return true;
+      if (n.kind === '标点' && n.value === '.') {
+        const nx = this.toks[i + 1];
+        if (!nx || nx.kind !== '标识符') return false;
+        i += 2;
+        continue;
+      }
+      if (n.kind === '标点' && n.value === '[') {
+        let depth = 0;
+        for (;;) {
+          const m = this.toks[i];
+          if (!m || m.kind === '文件结束') return false;
+          if (m.kind === '标点' && m.value === '[') depth++;
+          else if (m.kind === '标点' && m.value === ']') {
+            depth--;
+            if (depth === 0) { i++; break; }
+          }
+          i++;
+        }
+        continue;
+      }
+      return false;
+    }
+  }
+
+  /** 解析赋值目标（标识符[..].名 链，不解析赋值等号右侧） */
+  private parseAssignTarget(): 表达式 {
+    let e = this.parsePrimary();
+    for (;;) {
+      if (this.is('标点', '[')) {
+        this.adv();
+        const index = this.parseExpression();
+        this.eat('标点', ']');
+        e = { kind: '索引', obj: e, index, line: e.line, col: e.col };
+        continue;
+      }
+      if (this.is('标点', '.')) {
+        this.adv();
+        const nameTok = this.eat('标识符');
+        e = { kind: '属性', obj: e, name: String(nameTok.value), line: e.line, col: e.col };
+        continue;
+      }
+      break;
+    }
+    return e;
+  }
+
+  private parseStatement(): 语句 {
+    const t = this.cur;
+    switch (t.kind) {
+      case '关键字': return this.parseKeywordStatement(t);
+      default: break;
+    }
+    // 裸赋值：目标链（标识符[..].名）后跟 赋值等号 → 赋值语句
+    if (t.kind === '标识符' && this.looksLikeAssign()) {
+      const target = this.parseAssignTarget();
+      this.eat('赋值等号');
+      const value = this.parseExpression();
+      this.eatLineEnd();
+      if (target.kind === '标识符') {
+        return { kind: '赋值', name: (target as { name: string }).name, value, line: t.line, col: t.col };
+      }
+      return { kind: '赋值目标', target, value, line: t.line, col: t.col };
+    }
+    // 表达式语句
+    const expr = this.parseExpression();
+    if (!this.is('换行') && !this.is('文件结束') && !this.is('反缩进')) {
+      this.err('表达式后有多余内容', '请检查是否缺少运算符或换行', this.cur);
+    }
+    return { kind: '表达式语句', expr, line: t.line, col: t.col };
+  }
+
+  private parseKeywordStatement(t: Token): 语句 {
+    const kw = String(t.value);
+    const line = t.line, col = t.col;
+    switch (kw) {
+      case '变量': {
+        this.adv();
+        const nameTok = this.eat('标识符');
+        const name = String(nameTok.value);
+        let init: 表达式 | null = null;
+        if (this.match('赋值等号')) {
+          init = this.parseExpression();
+        }
+        this.eatLineEnd();
+        return { kind: '变量定义', name, init, line, col };
+      }
+      case '赋值': {
+        this.adv();
+        const nameTok = this.eat('标识符');
+        const name = String(nameTok.value);
+        this.eat('赋值等号');
+        const value = this.parseExpression();
+        this.eatLineEnd();
+        return { kind: '赋值', name, value, line, col };
+      }
+      case '如果': {
+        this.adv();
+        const cond = this.parseExpression();
+        this.eat('标点', ':');
+        const body = this.parseBlock(false);
+        // 消费块结束的反缩进，以便看到同层级的 否则/否则如果
+        if (this.is('反缩进')) this.adv();
+        const branches = [{ cond, body }];
+        let elseBody: 语句[] | null = null;
+        for (;;) {
+          if (this.is('换行')) { this.adv(); continue; }
+          if (this.is('关键字', '否则如果')) {
+            this.adv();
+            const c2 = this.parseExpression();
+            this.eat('标点', ':');
+            const b2 = this.parseBlock(false);
+            this.吃反缩进();
+            branches.push({ cond: c2, body: b2 });
+            continue;
+          }
+          if (this.is('关键字', '否则')) {
+            this.adv();
+            if (this.is('关键字', '如果')) {
+              this.adv();
+              const c2 = this.parseExpression();
+              this.eat('标点', ':');
+              const b2 = this.parseBlock(false);
+              this.吃反缩进();
+              branches.push({ cond: c2, body: b2 });
+              continue;
+            }
+            this.eat('标点', ':');
+            elseBody = this.parseBlock(false);
+            this.吃反缩进();
+            break;
+          }
+          break;
+        }
+        return { kind: '如果', branches, elseBody, line, col };
+      }
+      case '当': {
+        this.adv();
+        const cond = this.parseExpression();
+        this.eat('标点', ':');
+        const body = this.parseBlock(false);
+        this.吃反缩进();
+        return { kind: '当', cond, body, line, col };
+      }
+      case '循环': {
+        this.adv();
+        const times = this.parseExpression();
+        this.match('关键字', '次'); // 可选：循环 3 次
+        this.eat('标点', ':');
+        const body = this.parseBlock(false);
+        this.吃反缩进();
+        return { kind: '计数循环', times, body, line, col };
+      }
+      case '遍历': {
+        this.adv();
+        const itemTok = this.eat('标识符');
+        const item = String(itemTok.value);
+        this.eat('关键字', '于');
+        const iterable = this.parseExpression();
+        this.eat('标点', ':');
+        const body = this.parseBlock(false);
+        this.吃反缩进();
+        return { kind: '遍历', item, iterable, body, line, col };
+      }
+      case '函数': {
+        this.adv();
+        const nameTok = this.eat('标识符');
+        const name = String(nameTok.value);
+        this.eat('标点', '(');
+        const params: 参数定义[] = [];
+        if (!this.is('标点', ')')) {
+          for (;;) {
+            const variadic = this.match('运算符', '乘');
+            const pname = this.eat('标识符');
+            let hasDefault = false;
+            let def: 表达式 | null = null;
+            if (this.match('赋值等号')) {
+              hasDefault = true;
+              def = this.parseExpression();
+            }
+            params.push({ name: String(pname.value), hasDefault, default: def, variadic });
+            if (this.match('标点', ',')) continue;
+            break;
+          }
+        }
+        this.eat('标点', ')');
+        this.eat('标点', ':');
+        const body = this.parseBlock(false);
+        this.吃反缩进();
+        return { kind: '函数定义', name, params, body, doc: null, line, col };
+      }
+      case '返回': {
+        this.adv();
+        let value: 表达式 | null = null;
+        if (!this.is('换行') && !this.is('文件结束') && !this.is('反缩进')) {
+          value = this.parseExpression();
+        }
+        this.eatLineEnd();
+        return { kind: '返回', value, line, col };
+      }
+      case '跳出': {
+        this.adv();
+        this.eatLineEnd();
+        return { kind: '跳出', line, col };
+      }
+      case '继续': {
+        this.adv();
+        this.eatLineEnd();
+        return { kind: '继续', line, col };
+      }
+      case '抛出': {
+        this.adv();
+        const value = this.parseExpression();
+        this.eatLineEnd();
+        return { kind: '抛出', value, line, col };
+      }
+      case '尝试': {
+        this.adv();
+        this.eat('标点', ':');
+        const body = this.parseBlock(false);
+        if (this.is('反缩进')) this.adv();
+        const handlers: { name: string; body: 语句[] }[] = [];
+        let finallyBody: 语句[] | null = null;
+        for (;;) {
+          if (this.is('换行')) { this.adv(); continue; }
+          if (this.is('关键字', '捕获')) {
+            this.adv();
+            const nameTok = this.eat('标识符');
+            this.eat('标点', ':');
+            const hb = this.parseBlock(false);
+            if (this.is('反缩进')) this.adv();
+            handlers.push({ name: String(nameTok.value), body: hb });
+            continue;
+          }
+          if (this.is('关键字', '最后')) {
+            this.adv();
+            this.eat('标点', ':');
+            finallyBody = this.parseBlock(false);
+            this.吃反缩进();
+            break;
+          }
+          break;
+        }
+        return { kind: '尝试', body, handlers, finallyBody, line, col };
+      }
+      case '导入': {
+        this.adv();
+        const pathTok = this.eat('文本');
+        let alias: string | null = null;
+        if (this.match('关键字', '为')) {
+          alias = String(this.eat('标识符').value);
+        }
+        this.eatLineEnd();
+        return { kind: '导入语句', path: String(pathTok.value), alias, line, col };
+      }
+      case '类': {
+        this.adv();
+        const nameTok = this.eat('标识符');
+        this.eat('标点', ':');
+        const body = this.parseBlock(false);
+        this.吃反缩进();
+        return { kind: '类定义', name: String(nameTok.value), body, line, col };
+      }
+      default:
+        this.err('无法识别的关键字「' + kw + '」', '请检查关键字拼写', t);
+    }
+  }
+
+  /** 若当前是块结束的反缩进则消费（块语句收尾统一用） */
+  private 吃反缩进() {
+    if (this.is('反缩进')) this.adv();
+  }
+
+  private eatLineEnd() {
+    if (this.is('换行')) { this.adv(); return; }
+    if (this.is('文件结束')) return;
+    if (this.is('反缩进')) return;
+    this.err('语句结束处有多余内容', '请检查是否缺少换行或分号', this.cur);
+  }
+
+  // ============ 表达式 ============
+
+  private parseExpression(): 表达式 {
+    return this.parseBinary(1);
+  }
+
+  private parseBinary(minPrec: number): 表达式 {
+    let left = this.parseUnary();
+    for (;;) {
+      const t = this.cur;
+      if (t.kind === '运算符') {
+        const op = String(t.value);
+        const prec = OPERATOR_PRECEDENCE[op];
+        if (prec !== undefined && prec >= minPrec) {
+          // 一元非 已在 parseUnary 处理，这里只处理二元
+          this.adv();
+          const right = this.parseBinary(prec + 1);
+          left = { kind: '二元', op, left, right, line: left.line, col: left.col };
+          continue;
+        }
+      }
+      break;
+    }
+    return left;
+  }
+
+  private parseUnary(): 表达式 {
+    const t = this.cur;
+    if (t.kind === '运算符' && t.value === '减') {
+      this.adv();
+      const operand = this.parseUnary();
+      return { kind: '一元', op: '取负', operand, line: t.line, col: t.col };
+    }
+    if (t.kind === '运算符' && t.value === '非') {
+      this.adv();
+      const operand = this.parseUnary();
+      return { kind: '一元', op: '非', operand, line: t.line, col: t.col };
+    }
+    return this.parsePostfix();
+  }
+
+  private parsePostfix(): 表达式 {
+    let e = this.parsePrimary();
+    for (;;) {
+      if (this.is('标点', '(')) {
+        this.adv();
+        const args: 表达式[] = [];
+        if (!this.is('标点', ')')) {
+          for (;;) {
+            args.push(this.parseExpression());
+            if (this.match('标点', ',')) continue;
+            break;
+          }
+        }
+        this.eat('标点', ')');
+        e = { kind: '调用', callee: e, args, line: e.line, col: e.col };
+        continue;
+      }
+      if (this.is('标点', '[')) {
+        this.adv();
+        const index = this.parseExpression();
+        this.eat('标点', ']');
+        e = { kind: '索引', obj: e, index, line: e.line, col: e.col };
+        continue;
+      }
+      if (this.is('标点', '.')) {
+        this.adv();
+        const nameTok = this.eat('标识符');
+        e = { kind: '属性', obj: e, name: String(nameTok.value), line: e.line, col: e.col };
+        continue;
+      }
+      break;
+    }
+    return e;
+  }
+
+  private parsePrimary(): 表达式 {
+    const t = this.cur;
+    if (t.kind === '整数') { this.adv(); return { kind: '整数', value: Number(t.value), line: t.line, col: t.col }; }
+    if (t.kind === '小数') { this.adv(); return { kind: '小数', value: Number(t.value), line: t.line, col: t.col }; }
+    if (t.kind === '文本') { this.adv(); return { kind: '文本', value: String(t.value), line: t.line, col: t.col }; }
+    if (t.kind === '插值文本') {
+      this.adv();
+      const parts: (string | 表达式)[] = (t.parts ?? []).map(p => {
+        if (typeof p === 'string') return p;
+        // 内嵌 Token[] → 补文件结束标记，解析为单个表达式
+        const inner: Token[] = [...(p as Token[]), { kind: '文件结束', value: null, parts: null, line: t.line, col: t.col }];
+        return parseSingleExpression(inner, this.path);
+      });
+      return { kind: '插值', parts, line: t.line, col: t.col };
+    }
+    if (t.kind === '关键字') {
+      if (t.value === '真') { this.adv(); return { kind: '真', line: t.line, col: t.col }; }
+      if (t.value === '假') { this.adv(); return { kind: '假', line: t.line, col: t.col }; }
+      if (t.value === '空') { this.adv(); return { kind: '空', line: t.line, col: t.col }; }
+      if (t.value === '自我') { this.adv(); return { kind: '自我', line: t.line, col: t.col }; }
+    }
+    if (t.kind === '标识符') { this.adv(); return { kind: '标识符', name: String(t.value), line: t.line, col: t.col }; }
+    if (t.kind === '标点') {
+      if (t.value === '(') {
+        this.adv();
+        const e = this.parseExpression();
+        this.eat('标点', ')');
+        return e;
+      }
+      if (t.value === '[') {
+        this.adv();
+        const elements: 表达式[] = [];
+        if (!this.is('标点', ']')) {
+          for (;;) {
+            elements.push(this.parseExpression());
+            if (this.match('标点', ',')) continue;
+            break;
+          }
+        }
+        this.eat('标点', ']');
+        return { kind: '列表', elements, line: t.line, col: t.col };
+      }
+      if (t.value === '{') {
+        this.adv();
+        const entries: { key: 表达式; value: 表达式 }[] = [];
+        if (!this.is('标点', '}')) {
+          for (;;) {
+            const key = this.parseExpression();
+            this.eat('标点', ':');
+            const value = this.parseExpression();
+            entries.push({ key, value });
+            if (this.match('标点', ',')) continue;
+            break;
+          }
+        }
+        this.eat('标点', '}');
+        return { kind: '字典', entries, line: t.line, col: t.col };
+      }
+    }
+    this.err('期望表达式，却遇到 ' + (t.kind === '文件结束' ? '文件结束' : (t.value != null ? '「' + t.value + '」' : t.kind)), '请在此处写一个表达式', t);
+  }
+}

@@ -1,0 +1,53 @@
+/**
+ * 中语 AST（抽象语法树）类型定义。
+ * 判别联合 + 每个节点携带行列位置（行/列从 1 起，基于归一化后文本）。
+ */
+
+/** 参数定义 */
+export interface 参数定义 {
+  name: string;
+  hasDefault: boolean;
+  default: 表达式 | null;   // hasDefault 为真时有效
+  variadic: boolean;        // *可变参数
+}
+
+export type 表达式 =
+  | { kind: '整数'; value: number; line: number; col: number }
+  | { kind: '小数'; value: number; line: number; col: number }
+  | { kind: '文本'; value: string; line: number; col: number }
+  | { kind: '插值'; parts: (string | 表达式)[]; line: number; col: number }
+  | { kind: '真'; line: number; col: number }
+  | { kind: '假'; line: number; col: number }
+  | { kind: '空'; line: number; col: number }
+  | { kind: '自我'; line: number; col: number }
+  | { kind: '标识符'; name: string; line: number; col: number }
+  | { kind: '列表'; elements: 表达式[]; line: number; col: number }
+  | { kind: '字典'; entries: { key: 表达式; value: 表达式 }[]; line: number; col: number }
+  | { kind: '调用'; callee: 表达式; args: 表达式[]; line: number; col: number }
+  | { kind: '索引'; obj: 表达式; index: 表达式; line: number; col: number }
+  | { kind: '属性'; obj: 表达式; name: string; line: number; col: number }
+  | { kind: '一元'; op: '取负' | '非'; operand: 表达式; line: number; col: number }
+  | { kind: '二元'; op: string; left: 表达式; right: 表达式; line: number; col: number };
+
+export type 语句 =
+  | { kind: '表达式语句'; expr: 表达式; line: number; col: number }
+  | { kind: '变量定义'; name: string; init: 表达式 | null; line: number; col: number }
+  | { kind: '赋值'; name: string; value: 表达式; line: number; col: number }
+  | { kind: '赋值目标'; target: 表达式; value: 表达式; line: number; col: number }
+  | { kind: '如果'; branches: { cond: 表达式; body: 语句[] }[]; elseBody: 语句[] | null; line: number; col: number }
+  | { kind: '当'; cond: 表达式; body: 语句[]; line: number; col: number }
+  | { kind: '遍历'; item: string; iterable: 表达式; body: 语句[]; line: number; col: number }
+  | { kind: '计数循环'; times: 表达式; body: 语句[]; line: number; col: number }
+  | { kind: '函数定义'; name: string; params: 参数定义[]; body: 语句[]; doc: string | null; line: number; col: number }
+  | { kind: '返回'; value: 表达式 | null; line: number; col: number }
+  | { kind: '跳出'; line: number; col: number }
+  | { kind: '继续'; line: number; col: number }
+  | { kind: '抛出'; value: 表达式; line: number; col: number }
+  | { kind: '尝试'; body: 语句[]; handlers: { name: string; body: 语句[] }[]; finallyBody: 语句[] | null; line: number; col: number }
+  | { kind: '导入语句'; path: string; alias: string | null; line: number; col: number }
+  | { kind: '类定义'; name: string; body: 语句[]; line: number; col: number };
+
+export interface 程序 {
+  statements: 语句[];
+  sourcePath: string | null;
+}
