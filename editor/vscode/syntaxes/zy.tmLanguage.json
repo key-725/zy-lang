@@ -1,0 +1,163 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmgl/master/schema/tmlanguage.schema.json",
+  "name": "中语",
+  "scopeName": "source.zy",
+  "fileTypes": [
+    "zy"
+  ],
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#strings"
+    },
+    {
+      "include": "#doc-function"
+    },
+    {
+      "include": "#keywords"
+    },
+    {
+      "include": "#operators"
+    },
+    {
+      "include": "#numbers"
+    },
+    {
+      "include": "#identifiers"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "match": "///.*$",
+          "name": "comment.line.documentation.zy"
+        },
+        {
+          "match": "//.*$",
+          "name": "comment.line.zy"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.zy",
+          "begin": "\"",
+          "end": "\"(?!\")",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.begin.zy"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.end.zy"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#interpolation"
+            },
+            {
+              "match": "\\\\[nrt'\"]",
+              "name": "constant.character.escape.zy"
+            }
+          ]
+        }
+      ]
+    },
+    "interpolation": {
+      "patterns": [
+        {
+          "name": "string.interpolated.zy",
+          "begin": "\\$\\{",
+          "end": "\\}",
+          "patterns": [
+            {
+              "include": "#keywords"
+            },
+            {
+              "include": "#operators"
+            },
+            {
+              "include": "#numbers"
+            },
+            {
+              "include": "#identifiers"
+            }
+          ]
+        }
+      ]
+    },
+    "doc-function": {
+      "patterns": [
+        {
+          "match": "(?<![A-Za-z0-9_\\u4e00-\\u9fff])(函数)(?![A-Za-z0-9_\\u4e00-\\u9fff])\\s+([A-Za-z_\\u4e00-\\u9fff][A-Za-z0-9_\\u4e00-\\u9fff]*)",
+          "captures": {
+            "1": {
+              "name": "keyword.declaration.zy"
+            },
+            "2": {
+              "name": "entity.name.function.zy"
+            }
+          }
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "match": "(?<![A-Za-z0-9_\\u4e00-\\u9fff])(?:真|假|空)(?![A-Za-z0-9_\\u4e00-\\u9fff])",
+          "name": "constant.language.zy"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_\\u4e00-\\u9fff])(?:变量|赋值|函数|类|导入|为|初始化)(?![A-Za-z0-9_\\u4e00-\\u9fff])",
+          "name": "keyword.declaration.zy"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_\\u4e00-\\u9fff])(?:如果|否则|否则如果|当|遍历|于|循环|次|返回|跳出|继续|抛出|尝试|捕获|最后)(?![A-Za-z0-9_\\u4e00-\\u9fff])",
+          "name": "keyword.control.zy"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_\\u4e00-\\u9fff])(?:自我)(?![A-Za-z0-9_\\u4e00-\\u9fff])",
+          "name": "keyword.other.zy"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_\\u4e00-\\u9fff])(?:)(?![A-Za-z0-9_\\u4e00-\\u9fff])",
+          "name": "keyword.other.zy"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "match": "(?<![A-Za-z0-9_\\u4e00-\\u9fff])(?:\\|\\||\\+|\\*|==|!=|<=|>=|&&|-|/|%|<|>|!)(?![A-Za-z0-9_\\u4e00-\\u9fff])",
+          "name": "keyword.operator.zy"
+        },
+        {
+          "match": "(?<![A-Za-z0-9_\\u4e00-\\u9fff])(?:小于等于|大于等于|不等于|取余|等于|小于|大于|加|减|乘|除|且|或|非)(?![A-Za-z0-9_\\u4e00-\\u9fff])",
+          "name": "keyword.operator.zy"
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "match": "\\b(?:\\d+(?:\\.\\d+)?|\\.\\d+)\\b",
+          "name": "constant.numeric.zy"
+        }
+      ]
+    },
+    "identifiers": {
+      "patterns": [
+        {
+          "match": "[A-Za-z_\\u4e00-\\u9fff][A-Za-z0-9_\\u4e00-\\u9fff]*",
+          "name": "variable.other.zy"
+        }
+      ]
+    }
+  }
+}

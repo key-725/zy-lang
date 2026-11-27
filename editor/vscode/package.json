@@ -1,0 +1,67 @@
+{
+  "name": "zy-lang",
+  "displayName": "中语（Zy）",
+  "description": "中语编程语言扩展：语法高亮、智能补全与一键运行（高亮与补全由 src/langdef/ 单一数据源自动生成）",
+  "version": "0.1.0",
+  "publisher": "zy-lang",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:zy",
+    "onCommand:zy.runFile"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "zy",
+        "aliases": [
+          "中语",
+          "Zy",
+          "zy"
+        ],
+        "extensions": [
+          ".zy"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "zy",
+        "scopeName": "source.zy",
+        "path": "./syntaxes/zy.tmLanguage.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "zy.runFile",
+        "title": "中语：运行当前文件"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "when": "resourceLangId == zy",
+          "command": "zy.runFile",
+          "group": "navigation"
+        }
+      ],
+      "explorer/context": [
+        {
+          "when": "resourceLangId == zy",
+          "command": "zy.runFile",
+          "group": "navigation"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "gen:editor": "node tools/gen-vscode.mjs --out editor/vscode"
+  }
+}

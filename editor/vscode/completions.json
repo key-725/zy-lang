@@ -1,0 +1,246 @@
+{
+  "keywords": [
+    {
+      "label": "真",
+      "kind": "Constant",
+      "detail": "字面量",
+      "insertText": "真"
+    },
+    {
+      "label": "假",
+      "kind": "Constant",
+      "detail": "字面量",
+      "insertText": "假"
+    },
+    {
+      "label": "空",
+      "kind": "Constant",
+      "detail": "字面量",
+      "insertText": "空"
+    },
+    {
+      "label": "变量",
+      "kind": "Keyword",
+      "detail": "关键字",
+      "insertText": "变量 "
+    },
+    {
+      "label": "赋值",
+      "kind": "Keyword",
+      "detail": "关键字",
+      "insertText": "赋值 "
+    },
+    {
+      "label": "函数",
+      "kind": "Keyword",
+      "detail": "关键字",
+      "insertText": "函数 "
+    },
+    {
+      "label": "类",
+      "kind": "Keyword",
+      "detail": "关键字",
+      "insertText": "类 "
+    },
+    {
+      "label": "导入",
+      "kind": "Keyword",
+      "detail": "关键字",
+      "insertText": "导入 "
+    },
+    {
+      "label": "为",
+      "kind": "Keyword",
+      "detail": "关键字",
+      "insertText": "为 "
+    },
+    {
+      "label": "初始化",
+      "kind": "Keyword",
+      "detail": "关键字",
+      "insertText": "初始化 "
+    },
+    {
+      "label": "如果",
+      "kind": "Keyword",
+      "detail": "关键字",
+      "insertText": "如果 "
+    },
+    {
+      "label": "否则",
+      "kind": "Keyword",
+      "detail": "关键字",
+      "insertText": "否则 "
+    },
+    {
+      "label": "否则如果",
+      "kind": "Keyword",
+      "detail": "关键字",
+      "insertText": "否则如果 "
+    },
+    {
+      "label": "当",
+      "kind": "Keyword",
+      "detail": "关键字",
+      "insertText": "当 "
+    },
+    {
+      "label": "遍历",
+      "kind": "Keyword",
+      "detail": "关键字",
+      "insertText": "遍历 "
+    },
+    {
+      "label": "于",
+      "kind": "Keyword",
+      "detail": "关键字",
+      "insertText": "于 "
+    },
+    {
+      "label": "循环",
+      "kind": "Keyword",
+      "detail": "关键字",
+      "insertText": "循环 "
+    },
+    {
+      "label": "次",
+      "kind": "Keyword",
+      "detail": "关键字",
+      "insertText": "次 "
+    },
+    {
+      "label": "返回",
+      "kind": "Keyword",
+      "detail": "关键字",
+      "insertText": "返回 "
+    },
+    {
+      "label": "跳出",
+      "kind": "Keyword",
+      "detail": "关键字",
+      "insertText": "跳出 "
+    },
+    {
+      "label": "继续",
+      "kind": "Keyword",
+      "detail": "关键字",
+      "insertText": "继续 "
+    },
+    {
+      "label": "抛出",
+      "kind": "Keyword",
+      "detail": "关键字",
+      "insertText": "抛出 "
+    },
+    {
+      "label": "尝试",
+      "kind": "Keyword",
+      "detail": "关键字",
+      "insertText": "尝试 "
+    },
+    {
+      "label": "捕获",
+      "kind": "Keyword",
+      "detail": "关键字",
+      "insertText": "捕获 "
+    },
+    {
+      "label": "最后",
+      "kind": "Keyword",
+      "detail": "关键字",
+      "insertText": "最后 "
+    },
+    {
+      "label": "自我",
+      "kind": "Keyword",
+      "detail": "关键字",
+      "insertText": "自我"
+    }
+  ],
+  "builtins": [
+    {
+      "label": "打印",
+      "kind": "Function",
+      "detail": "打印(...内容) → 空",
+      "documentation": "输出参数（多参数用空格分隔）到标准输出。",
+      "insertText": "打印(${1:内容})"
+    },
+    {
+      "label": "输入",
+      "kind": "Function",
+      "detail": "输入(提示?) → 文本",
+      "documentation": "读取一行输入，返回文本；可先输出提示。",
+      "insertText": "输入(${1:提示})"
+    },
+    {
+      "label": "长度",
+      "kind": "Function",
+      "detail": "长度(对象) → 整数",
+      "documentation": "文本/列表/字典的元素个数。",
+      "insertText": "长度(${1:对象})"
+    },
+    {
+      "label": "范围",
+      "kind": "Function",
+      "detail": "范围(起点?, 终点, 步长?) → 列表",
+      "documentation": "生成从起点到终点（开区间）的整数序列，可选步长。",
+      "insertText": "范围(${1:起点}, ${2:终点}, ${3:步长})"
+    },
+    {
+      "label": "数字",
+      "kind": "Function",
+      "detail": "数字(值) → 数值",
+      "documentation": "把文本或数值转为数值（整数/小数），失败抛数值错误。",
+      "insertText": "数字(${1:值})"
+    },
+    {
+      "label": "文本",
+      "kind": "Function",
+      "detail": "文本(值) → 文本",
+      "documentation": "把任意值转为文本。",
+      "insertText": "文本(${1:值})"
+    },
+    {
+      "label": "类型",
+      "kind": "Function",
+      "detail": "类型(值) → 文本",
+      "documentation": "返回值的类型名（整数/小数/文本/布尔/空/列表/字典/函数/对象/异常）。",
+      "insertText": "类型(${1:值})"
+    },
+    {
+      "label": "最大值",
+      "kind": "Function",
+      "detail": "最大值(...参数) → 数值",
+      "documentation": "返回参数中的最大值。",
+      "insertText": "最大值(${1:参数})"
+    },
+    {
+      "label": "最小值",
+      "kind": "Function",
+      "detail": "最小值(...参数) → 数值",
+      "documentation": "返回参数中的最小值。",
+      "insertText": "最小值(${1:参数})"
+    },
+    {
+      "label": "绝对值",
+      "kind": "Function",
+      "detail": "绝对值(数值) → 数值",
+      "documentation": "返回数值的绝对值。",
+      "insertText": "绝对值(${1:数值})"
+    },
+    {
+      "label": "读取文本",
+      "kind": "Function",
+      "detail": "读取文本(路径) → 文本",
+      "documentation": "读取文件全部内容（UTF-8），失败抛输入输出错误。",
+      "insertText": "读取文本(${1:路径})"
+    },
+    {
+      "label": "写入文本",
+      "kind": "Function",
+      "detail": "写入文本(路径, 内容) → 空",
+      "documentation": "覆写文件（UTF-8），失败抛输入输出错误。",
+      "insertText": "写入文本(${1:路径}, ${2:内容})"
+    }
+  ]
+}
