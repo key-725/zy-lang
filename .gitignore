@@ -4,3 +4,4 @@ tmp/
 *.log
 .probe/
 .DS_Store
+*.obj

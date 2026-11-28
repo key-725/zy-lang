@@ -29,7 +29,8 @@ zy-lang/
 ├─ tests/        单元 + 端到端 golden 测试
 ├─ examples/     示例（11 个，随里程碑逐批跑通）
 ├─ docs/         语言规范 / ADR / 教程
-└─ editor/vscode VS Code 扩展（M6）
+├─ editor/vscode VS Code 扩展（M6）
+└─ editor/      C 语言内核的图形化编辑器（中语.exe 为编译器）
 ```
 
 ## 文档
@@ -37,3 +38,16 @@ zy-lang/
 - [docs/语言规范.md](docs/语言规范.md) —— v0.1 冻结版规范
 - [docs/ADR.md](docs/ADR.md) —— 架构决策记录
 - [PROGRESS.md](PROGRESS.md) —— 开发进度（断点续跑手册）
+
+## 图形化编辑器（C 语言内核）
+
+`editor/main.c` 用纯 C（Win32 API）实现了一个图形化编辑器，
+编辑 `.zy` 后按 **F5** 即调用同目录的 **`中语.exe`** 编译运行，
+输出与错误显示在窗口下方。
+
+```powershell
+node tools/build-editor.mjs     # 需要 MSVC（VS 或 Build Tools）→ dist/编辑器.exe
+node tools/verify-editor.mjs    # 产物级验证（7 项）
+```
+
+单文件 exe（静态链接 CRT），与 `dist/中语.exe` 放在同一目录即可使用。
