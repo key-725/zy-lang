@@ -104,7 +104,9 @@ test('静态编译产物能独立运行（自包含）', (t) => {
   fs.mkdirSync(隔离, { recursive: true });
   const 隔离exe = path.join(隔离, 'prog.exe');
   fs.copyFileSync(输出, 隔离exe);
-  const r = spawnSync(隔离exe, [], { cwd: 隔离, encoding: 'utf8', timeout: 60000 });
+  const 环境 = { ...process.env };
+  delete 环境.ZY_EXE;
+  const r = spawnSync(隔离exe, [], { cwd: 隔离, encoding: 'utf8', timeout: 60000, env: 环境 });
   assert.equal(r.status, 0, '静态产物应能运行：' + (r.stderr || ''));
   assert.ok((r.stdout || '').includes('静态产物运行成功'), '输出应正确：' + r.stdout);
   fs.rmSync(输出, { force: true });
@@ -119,14 +121,67 @@ test('动态编译产物体积小且能借助 中语.exe 运行', (t) => {
   const 源 = 临时文件('dyn-test.zy');
   fs.writeFileSync(源, '打印("动态产物运行成功")', 'utf8');
   const 输出 = path.join(仓库, 'dist', 'dyn-test.exe');
+  /* 动态产物须与 中语.exe 同目录（启动器按自身位置查找） */
   try { fs.rmSync(输出, { force: true }); } catch {}
   const c = spawnSync(exe, ['compile', 源, '--dynamic', '-o', 输出], { cwd: 仓库, encoding: 'utf8' });
   assert.equal(c.status, 0, '编译应成功：' + (c.stderr || ''));
   const 大小 = fs.statSync(输出).size;
   assert.ok(大小 < 1024 * 1024, '动态产物应小于 1 MB，实际 ' + 大小);
-  const r = spawnSync(输出, [], { cwd: path.join(仓库, 'dist'), encoding: 'utf8', timeout: 60000 });
+  const 环境 = { ...process.env };
+  delete 环境.ZY_EXE;
+  const r = spawnSync(输出, [], { cwd: path.join(仓库, 'dist'), encoding: 'utf8', timeout: 60000, env: 环境 });
   assert.equal(r.status, 0, '动态产物应能运行：' + (r.stderr || ''));
   assert.ok((r.stdout || '').includes('动态产物运行成功'), '输出应正确：' + r.stdout);
+  fs.rmSync(输出, { force: true });
+  fs.rmSync(源, { force: true });
+});
+
+test('编译默认自动重签（产物签名有效且能运行）', (t) => {
+  const exe = path.join(仓库, 'dist', '中语.exe');
+  const pfx = path.join(仓库, 'tools', 'certs', 'zy-codesign.pfx');
+  if (!fs.existsSync(exe)) { t.skip('未构建 中语.exe'); return; }
+  if (!fs.existsSync(pfx)) { t.skip('无签名证书'); return; }
+
+  const 源 = 临时文件('autosign.zy');
+  fs.writeFileSync(源, '打印("自动签名测试")', 'utf8');
+  const 输出 = 临时文件('autosign-out.exe');
+  try { fs.rmSync(输出, { force: true }); } catch {}
+
+  const c = spawnSync(exe, ['compile', 源, '-o', 输出], { cwd: 仓库, encoding: 'utf8', timeout: 300000 });
+  assert.equal(c.status, 0, '编译应成功');
+  assert.ok((c.stdout || '').includes('已重新签名'), '输出应显示已重签：' + c.stdout);
+
+  /* 验证签名有效 */
+  const 命令 = '(Get-AuthenticodeSignature "' + 输出.split('/').join('\\') + '").Status';
+  const ps = spawnSync('powershell.exe', ['-NoProfile', '-Command', 命令], { encoding: 'utf8', timeout: 60000 });
+  assert.equal((ps.stdout || '').trim(), 'Valid', '签名应为 Valid');
+
+  /* 签名后仍能读包运行 */
+  const 环境 = { ...process.env };
+  delete 环境.ZY_EXE;
+  const r = spawnSync(输出, [], { cwd: 临时, encoding: 'utf8', timeout: 60000, env: 环境 });
+  assert.equal(r.status, 0, '应能运行：' + (r.stderr || ''));
+  assert.ok((r.stdout || '').includes('自动签名测试'), '输出应正确：' + r.stdout);
+
+  fs.rmSync(输出, { force: true });
+  fs.rmSync(源, { force: true });
+});
+
+test('编译后包仍可读（签名不遮挡索引）', (t) => {
+  const exe = path.join(仓库, 'dist', '中语.exe');
+  const pfx = path.join(仓库, 'tools', 'certs', 'zy-codesign.pfx');
+  if (!fs.existsSync(exe) || !fs.existsSync(pfx)) { t.skip('前置缺失'); return; }
+
+  const 源 = 临时文件('sigpkg.zy');
+  fs.writeFileSync(源, '打印(42)', 'utf8');
+  const 输出 = 临时文件('sigpkg.exe');
+  try { fs.rmSync(输出, { force: true }); } catch {}
+  spawnSync(exe, ['compile', 源, '-o', 输出], { cwd: 仓库, encoding: 'utf8', timeout: 300000 });
+
+  const 信息 = 读包(输出);
+  assert.equal(信息.ok, true, '签名后包应仍可读');
+  assert.ok(信息.源码.includes('打印(42)'), '源码应完整：' + 信息.源码);
+
   fs.rmSync(输出, { force: true });
   fs.rmSync(源, { force: true });
 });

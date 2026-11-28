@@ -59,48 +59,73 @@ static void 显示错误(const WCHAR *msg)
 }
 
 /* 从 exe 尾部读包；成功返回源码（UTF-8，需 free），失败返回 NULL */
+/* 在「有效数据末尾」附近搜索包索引（兼容 Authenticode 签名追加） */
 static char *读包(const WCHAR *exe, DWORD *outLen)
 {
     HANDLE h;
     LARGE_INTEGER size;
     LARGE_INTEGER pos;
     DWORD got = 0;
-    unsigned char idx[IDX_SIZE];
+    unsigned char *全buf = NULL;
+    DWORD 读入 = 0;
+    DWORD 有效末尾;
+    DWORD 搜索下限;
+    DWORD i;
+    long 索引尾 = -1;
     DWORD len;
+    DWORD 偏移;
     char *src;
 
     h = CreateFileW(exe, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
                     FILE_ATTRIBUTE_NORMAL, NULL);
     if (h == INVALID_HANDLE_VALUE) return NULL;
 
-    if (!GetFileSizeEx(h, &size) || size.QuadPart <= IDX_SIZE) {
+    if (!GetFileSizeEx(h, &size) || size.QuadPart <= IDX_SIZE) { CloseHandle(h); return NULL; }
+    if (size.QuadPart > 0x7FFFFFF0) { CloseHandle(h); return NULL; }
+
+    /* 只读尾部 64 KB（索引与源码包通常在此范围内） */
+    {
+        DWORD 尾长 = (DWORD)(size.QuadPart > 262144 ? 262144 : size.QuadPart);
+        pos.QuadPart = size.QuadPart - 尾长;
+        if (!SetFilePointerEx(h, pos, NULL, FILE_BEGIN)) { CloseHandle(h); return NULL; }
+        全buf = (unsigned char *)malloc(尾长);
+        if (!全buf) { CloseHandle(h); return NULL; }
+        if (!ReadFile(h, 全buf, 尾长, &读入, NULL) || 读入 != 尾长) {
+            free(全buf); CloseHandle(h); return NULL;
+        }
+        有效末尾 = 尾长; /* 用尾部窗口的末尾作为搜索上界 */
+        搜索下限 = (尾长 > 131072) ? 尾长 - 131072 : 0;
+
+        /* 在窗口内从后往前找 ZYEXEEND，并校验前 16 字节处是 magic */
+        {
+            long i2;
+            long 下界 = (long)搜索下限;
+            for (i2 = (long)有效末尾 - IDX_SIZE; i2 > 下界; i2--) {
+                if (memcmp(全buf + i2, PKG_END, 8) == 0) {
+                    long 起 = i2 - 16;
+                    if (起 >= 0 && memcmp(全buf + 起, PKG_MAGIC, 8) == 0) { 索引尾 = i2 + 8; break; }
+                }
+            }
+        }
+        if (索引尾 < 0) { free(全buf); CloseHandle(h); return NULL; }
+
+        {
+            const unsigned char *起 = 全buf + 索引尾 - IDX_SIZE;
+            len = (DWORD)起[8] | ((DWORD)起[9] << 8) | ((DWORD)起[10] << 16) | ((DWORD)起[11] << 24);
+            偏移 = (DWORD)(索引尾 - IDX_SIZE - len);
+        }
+
+        if (len == 0 || 偏移 + len > 尾长) { free(全buf); CloseHandle(h); return NULL; }
+
+        src = (char *)malloc((size_t)len + 1);
+        if (!src) { free(全buf); CloseHandle(h); return NULL; }
+        memcpy(src, 全buf + 偏移, len);
+        src[len] = 0;
+        free(全buf);
         CloseHandle(h);
-        return NULL;
+        *outLen = len;
+        return src;
     }
-
-    pos.QuadPart = size.QuadPart - IDX_SIZE;
-    if (!SetFilePointerEx(h, pos, NULL, FILE_BEGIN)) { CloseHandle(h); return NULL; }
-    if (!ReadFile(h, idx, IDX_SIZE, &got, NULL) || got != IDX_SIZE) { CloseHandle(h); return NULL; }
-
-    if (memcmp(idx, PKG_MAGIC, 8) != 0 || memcmp(idx + 16, PKG_END, 8) != 0) {
-        CloseHandle(h);
-        return NULL;
-    }
-
-    len = (DWORD)idx[8] | ((DWORD)idx[9] << 8) | ((DWORD)idx[10] << 16) | ((DWORD)idx[11] << 24);
-    if (len == 0 || (LONGLONG)len + IDX_SIZE > size.QuadPart) { CloseHandle(h); return NULL; }
-
-    pos.QuadPart = size.QuadPart - IDX_SIZE - len;
-    if (!SetFilePointerEx(h, pos, NULL, FILE_BEGIN)) { CloseHandle(h); return NULL; }
-
-    src = (char *)malloc((size_t)len + 1);
-    if (!src) { CloseHandle(h); return NULL; }
-    if (!ReadFile(h, src, len, &got, NULL) || got != len) { free(src); CloseHandle(h); return NULL; }
-    src[len] = 0;
-    CloseHandle(h);
-
-    *outLen = len;
-    return src;
 }
 
 /* 查找 中语.exe：自身目录 → 上级 dist/ → 当前目录 → 环境变量 */

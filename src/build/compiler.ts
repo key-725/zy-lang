@@ -18,8 +18,9 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { 写包 } from './pkg.ts';
+import { 写包, 读包, 安全目录偏移 } from './pkg.ts';
 import type { 编译模式 } from './pkg.ts';
+import { 解析签名配置, 签名exe } from './sign.ts';
 import { tokenize } from '../lexer/lexer.ts';
 import { parseProgram } from '../parser/parser.ts';
 
@@ -29,6 +30,8 @@ export interface 编译选项 {
   模式: 编译模式;
   宿主exe: string;
   启动器exe?: string;
+  /** 产出后是否自动重签（默认 false；CLI --sign 或默认证书存在时启用） */
+  自动签名?: boolean;
 }
 
 export interface 编译结果 {
@@ -37,6 +40,8 @@ export interface 编译结果 {
   字节数?: number;
   模式?: 编译模式;
   错误?: string;
+  /** 是否完成签名（undefined 表示未尝试） */
+  已签名?: boolean;
 }
 
 /** 编译前先做词法+语法检查，语法错误不产出 exe */
@@ -78,9 +83,60 @@ export function 编译为exe(选项: 编译选项): 编译结果 {
     const 输出目录 = path.dirname(输出文件);
     if (输出目录) fs.mkdirSync(输出目录, { recursive: true });
     fs.copyFileSync(基础, 输出文件);
+
+    /* 宿主可能已带签名或旧包：两者都追加在文件末尾，必须先剥掉，
+     * 否则新写包的索引会被遮挡，exe 读不到源码。
+     *
+     * 剥法：取「旧包偏移」与「证书表偏移」中较小的那个截断。 */
+    {
+      const buf = fs.readFileSync(输出文件);
+      const 候选: number[] = [buf.length];
+      const 旧包 = 读包(输出文件);
+      if (旧包.ok) 候选.push(旧包.偏移);
+      const 证书偏移 = 安全目录偏移(buf);
+      if (证书偏移 > 0) 候选.push(证书偏移);
+      const 截断到 = Math.min(...候选);
+      if (process.env.ZY_SIGN_DEBUG === '1') {
+        console.error('[compile] 大小=' + buf.length + ' 候选=' + JSON.stringify(候选) + ' 截断到=' + 截断到);
+      }
+      if (截断到 < buf.length) fs.truncateSync(输出文件, 截断到);
+      /* 截断后必须清零 PE 安全目录，否则签名器认为仍有残留签名数据 */
+      {
+        const 新buf = fs.readFileSync(输出文件);
+        try {
+          const peOff = 新buf.readUInt32LE(0x3c);
+          const optOff = peOff + 24;
+          const magic = 新buf.readUInt16LE(optOff);
+          const dataDirOff = magic === 0x20b ? optOff + 112 : optOff + 96;
+          const secOff = dataDirOff + 32;
+          if (新buf.readUInt32LE(secOff) !== 0 || 新buf.readUInt32LE(secOff + 4) !== 0) {
+            const 修 = Buffer.from(新buf);
+            修.writeUInt32LE(0, secOff);
+            修.writeUInt32LE(0, secOff + 4);
+            fs.writeFileSync(输出文件, 修);
+            if (process.env.ZY_SIGN_DEBUG === '1') console.error('[compile] 已清零安全目录');
+          }
+        } catch { /* 忽略 */ }
+      }
+    }
+
     写包(输出文件, 源码, 模式);
   } catch (e) {
     return { ok: false, 错误: '写入失败：' + String((e as Error)?.message ?? e) };
+  }
+
+  /* 可选：产出后重签（追加源码会让宿主签名失效） */
+  let 已签名: boolean | undefined;
+  if (选项.自动签名) {
+    const 配置 = 解析签名配置([
+      path.dirname(宿主exe ?? ''),
+      path.dirname(输出文件),
+      path.dirname(process.execPath),
+    ]);
+    if (配置) {
+      const 签 = 签名exe(输出文件, 配置);
+      已签名 = 签.ok;
+    }
   }
 
   return {
@@ -88,6 +144,7 @@ export function 编译为exe(选项: 编译选项): 编译结果 {
     输出: 输出文件,
     字节数: fs.statSync(输出文件).size,
     模式,
+    已签名,
   };
 }
 

@@ -23,5 +23,6 @@ Export-PfxCertificate -Cert $cert -FilePath $pfxPath -Password $securePwd | Out-
 Export-Certificate -Cert $cert -FilePath $cerPath | Out-Null
 
 Write-Host "已导出 PFX：$pfxPath"
+Set-Content -Path (Join-Path $certDir "thumbprint.txt") -Value $cert.Thumbprint -Encoding ASCII
 Write-Host "已导出 CER：$cerPath"
 Write-Host "密码：$password"

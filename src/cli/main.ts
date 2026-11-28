@@ -49,6 +49,7 @@ function usage(): void {
   console.error('  compile <文件>  编译为独立 exe');
   console.error('                  --dynamic  动态链接（小体积，需 中语.exe）');
   console.error('                  --static   静态链接（自包含，默认）');
+  console.error('                  --no-sign  不自动重签产物');
   console.error('  repl            交互式解释器');
   console.error('  --version       显示版本');
 }
@@ -63,6 +64,7 @@ function 编译命令(argv: string[]): number {
   }
 
   const 模式 = argv.includes('--dynamic') ? 'dynamic' : 'static';
+  const 自动签名 = !argv.includes('--no-sign');
   const oIdx = argv.findIndex((a) => a === '-o' || a === '--out');
   const 输出 = oIdx >= 0 && argv[oIdx + 1] ? argv[oIdx + 1] : 默认输出(文件);
 
@@ -74,7 +76,7 @@ function 编译命令(argv: string[]): number {
   const 宿主 = 找宿主exe(process.execPath);
   const 启动器 = 找启动器(process.execPath);
 
-  const 结果 = 编译为exe({ 源文件: 文件, 输出文件: 输出, 模式, 宿主exe: 宿主 ?? '', 启动器exe: 启动器 ?? undefined });
+  const 结果 = 编译为exe({ 源文件: 文件, 输出文件: 输出, 模式, 宿主exe: 宿主 ?? '', 启动器exe: 启动器 ?? undefined, 自动签名 });
   if (!结果.ok) {
     打印错误(new 中语错误({ kind: '运行时错误', message: 结果.错误 ?? '编译失败', line: 0, col: 0 }));
     return 1;
@@ -84,6 +86,8 @@ function 编译命令(argv: string[]): number {
   console.log('编译成功：' + 结果.输出);
   console.log('  模式：' + (结果.模式 === 'dynamic' ? '动态编译（依赖 中语.exe）' : '静态编译（完全自包含）'));
   console.log('  体积：' + 大小MB + ' MB');
+  if (结果.已签名 === true) console.log('  签名：已重新签名（Authenticode）');
+  else if (结果.已签名 === false) console.log('  签名：重签失败（可手动运行 tools/sign-exes.mjs）');
   if (结果.模式 === 'dynamic') {
     console.log('  注意：运行时需要 中语.exe 在同一目录（或设置 ZY_EXE）');
   }
