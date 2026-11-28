@@ -6,6 +6,7 @@
  *   中语 check <文件.zy>   语法检查
  *   中语 ast <文件.zy>     打印 AST 树（肉眼检查）
  *   中语 repl              交互式解释器（M3 交付）
+ *   中语 compile <文件.zy> 编译为独立 exe（--dynamic 生成小体积启动器版）
  *   中语 --version         版本号
  * 退出码：0 成功 / 1 程序或文件错误 / 2 用法错误
  */
@@ -16,6 +17,8 @@ import { dumpAST } from '../ast/dump.ts';
 import { 中语错误 } from '../errors.ts';
 import { 解释器 } from '../interp/interp.ts';
 import { 启动REPL } from './repl.ts';
+import { 编译为exe, 默认输出, 找宿主exe, 找启动器 } from '../build/compiler.ts';
+import { 读包 } from '../build/pkg.ts';
 
 const VERSION = '0.1.0';
 
@@ -43,11 +46,82 @@ function usage(): void {
   console.error('  run <文件>      运行程序');
   console.error('  check <文件>    语法检查');
   console.error('  ast <文件>      打印 AST 树');
+  console.error('  compile <文件>  编译为独立 exe');
+  console.error('                  --dynamic  动态链接（小体积，需 中语.exe）');
+  console.error('                  --static   静态链接（自包含，默认）');
   console.error('  repl            交互式解释器');
   console.error('  --version       显示版本');
 }
 
+/** 中语 compile <文件> [--dynamic|--static] [-o 输出.exe] */
+function 编译命令(argv: string[]): number {
+  const 文件 = argv.find((a) => !a.startsWith('-'));
+  if (!文件) {
+    console.error('中语：compile 需要源文件参数');
+    usage();
+    return 2;
+  }
+
+  const 模式 = argv.includes('--dynamic') ? 'dynamic' : 'static';
+  const oIdx = argv.findIndex((a) => a === '-o' || a === '--out');
+  const 输出 = oIdx >= 0 && argv[oIdx + 1] ? argv[oIdx + 1] : 默认输出(文件);
+
+  if (!fs.existsSync(文件)) {
+    console.error('中语：找不到源文件「' + 文件 + '」');
+    return 1;
+  }
+
+  const 宿主 = 找宿主exe(process.execPath);
+  const 启动器 = 找启动器(process.execPath);
+
+  const 结果 = 编译为exe({ 源文件: 文件, 输出文件: 输出, 模式, 宿主exe: 宿主 ?? '', 启动器exe: 启动器 ?? undefined });
+  if (!结果.ok) {
+    打印错误(new 中语错误({ kind: '运行时错误', message: 结果.错误 ?? '编译失败', line: 0, col: 0 }));
+    return 1;
+  }
+
+  const 大小MB = ((结果.字节数 ?? 0) / 1048576).toFixed(2);
+  console.log('编译成功：' + 结果.输出);
+  console.log('  模式：' + (结果.模式 === 'dynamic' ? '动态编译（依赖 中语.exe）' : '静态编译（完全自包含）'));
+  console.log('  体积：' + 大小MB + ' MB');
+  if (结果.模式 === 'dynamic') {
+    console.log('  注意：运行时需要 中语.exe 在同一目录（或设置 ZY_EXE）');
+  }
+  return 0;
+}
+
+/** 若当前 exe 内嵌了中语源码（由 compile 生成），直接运行它 */
+function 尝试内嵌源码(argv: string[]): number | null {
+  let 信息;
+  try {
+    信息 = 读包(process.execPath);
+  } catch {
+    return null;
+  }
+  if (!信息.ok) return null;
+
+  /* 内嵌程序：直接把源码当作源文件运行，忽略编译子命令 */
+  if (argv[0] === 'compile' || argv[0] === 'check' || argv[0] === 'ast') return null;
+
+  try {
+    const toks = tokenize(信息.源码, '<内嵌>');
+    const 程序 = parseProgram(toks, '<内嵌>');
+    if (argv[0] === 'ast') {
+      console.log(dumpAST(程序));
+      return 0;
+    }
+    new 解释器({ 工作目录: process.cwd() }).运行(程序);
+    return 0;
+  } catch (e) {
+    打印错误(e);
+    return 1;
+  }
+}
+
 function main(argv: string[]): number {
+  const 内嵌结果 = 尝试内嵌源码(argv);
+  if (内嵌结果 !== null) return 内嵌结果;
+
   const cmd = argv[0];
   if (cmd === '--version' || cmd === '-v') {
     console.log('中语 v' + VERSION);
@@ -57,6 +131,7 @@ function main(argv: string[]): number {
     启动REPL();
     return 0;
   }
+  if (cmd === 'compile') return 编译命令(argv.slice(1));
   if (!cmd || !['run', 'check', 'ast'].includes(cmd)) {
     usage();
     return 2;
@@ -98,7 +173,7 @@ function main(argv: string[]): number {
 
 // SEA（单文件可执行）兼容：注入后 process.argv 首位是 node.exe，
 // 其后依次是 .zy 文件路径与原参数；系统 node 下退回标准行为。
-const 参数 = new Set(['--version', '-v', 'repl', 'run', 'check', 'ast']);
+const 参数 = new Set(['--version', '-v', 'repl', 'run', 'check', 'ast', 'compile']);
 let argv: string[];
 if (process.argv.length >= 3 && 参数.has(process.argv[1])) argv = process.argv.slice(1);
 else if (process.argv.length >= 3 && 参数.has(process.argv[2])) argv = process.argv.slice(2);

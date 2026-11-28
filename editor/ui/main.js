@@ -1,0 +1,459 @@
+'use strict';
+
+const { app, BrowserWindow, ipcMain, dialog, Menu } = require('electron');
+const path = require('node:path');
+const fs = require('node:fs');
+const { spawn } = require('node:child_process');
+
+const APP_VERSION = '0.1.0';
+
+let win = null;
+let dirty = false;
+let forceClose = false;
+let runProc = null;
+let pendingOpenFile = null;
+let chosenCompiler = null;
+
+/* ---------- 定位 中语.exe ---------- */
+
+function compilerCandidates() {
+  const list = [];
+  if (process.env.ZY_EXE) list.push(process.env.ZY_EXE);
+  const exeDir = path.dirname(app.getPath('exe'));
+  list.push(path.join(exeDir, '中语.exe'));
+  list.push(path.join(exeDir, '..', '中语.exe'));
+  list.push(path.join(process.cwd(), '中语.exe'));
+  /* 开发模式：editor/ui → 仓库根/dist */
+  list.push(path.resolve(__dirname, '..', '..', 'dist', '中语.exe'));
+  list.push(path.resolve(__dirname, '..', '..', '..', 'dist', '中语.exe'));
+  return list;
+}
+
+function findCompiler() {
+  if (chosenCompiler && fs.existsSync(chosenCompiler)) return chosenCompiler;
+  for (const p of compilerCandidates()) {
+    try {
+      if (p && fs.existsSync(p)) return p;
+    } catch (_e) { /* ignore */ }
+  }
+  return null;
+}
+
+/* ---------- 文件读写 ---------- */
+
+function readSource(filePath) {
+  try {
+    const content = fs.readFileSync(filePath, 'utf8');
+    return { path: filePath, name: path.basename(filePath), content };
+  } catch (e) {
+    return { error: String((e && e.message) || e) };
+  }
+}
+
+/* ---------- 无头自测（--selftest=<json 路径>） ---------- */
+
+function selftestSample() {
+  const cands = [
+    path.join(path.dirname(app.getPath('exe')), 'examples', '快速排序.zy'),
+    path.join(path.dirname(app.getPath('exe')), '..', 'dist', 'examples', '快速排序.zy'),
+    path.resolve(__dirname, '..', '..', 'dist', 'examples', '快速排序.zy'),
+    path.resolve(__dirname, '..', '..', '..', 'dist', 'examples', '快速排序.zy'),
+    path.join(process.cwd(), 'dist', 'examples', '快速排序.zy'),
+    path.join(process.cwd(), 'examples', '快速排序.zy'),
+  ];
+  for (const p of cands) {
+    try {
+      if (fs.existsSync(p)) return p;
+    } catch (_e) { /* ignore */ }
+  }
+  return null;
+}
+
+async function execJs(code) {
+  return win.webContents.executeJavaScript(code, true);
+}
+
+async function uiSelftest(reportPath) {
+  const checks = [];
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const add = (name, ok, extra) => {
+    checks.push({ name: name, ok: !!ok, extra: String(extra || '') });
+  };
+
+  let fail = 0;
+
+  try {
+    await sleep(700);
+
+    let kw = -1;
+    let bi = -1;
+    try {
+      kw = await execJs('window.__zyTest.keywordCount()');
+      bi = await execJs('window.__zyTest.builtinCount()');
+    } catch (_e) { /* ignore */ }
+    add('langdef 已加载（关键字 26 / 内建 12）', kw === 26 && bi === 12, 'kw=' + kw + ' bi=' + bi);
+
+    let compileStaticOk = false;
+    let compileDynOk = false;
+    const sample = selftestSample();
+    add('找到示例文件', !!sample, sample || '未找到');
+
+    if (sample) {
+      await execJs('window.__zyTest.openPath(' + JSON.stringify(sample) + ')');
+      await sleep(500);
+      const title = await execJs('window.__zyTest.title()');
+      add('打开文件并设置标题', title.indexOf('快速排序') >= 0, title);
+
+      await execJs('window.__zyTest.run()');
+      let badge = '';
+      for (let i = 0; i < 80; i++) {
+        await sleep(250);
+        badge = await execJs('window.__zyTest.badge()');
+        if (badge !== '运行中') break;
+      }
+      const out = await execJs('window.__zyTest.output()');
+      add('运行成功（徽章=成功）', badge === '成功', badge);
+      add('运行输出正确', out.indexOf('[1, 2, 3, 5, 7, 8, 9]') >= 0, out.slice(0, 120));
+
+      await execJs('window.__zyTest.runCheck()');
+      let badge2 = '';
+      for (let i = 0; i < 80; i++) {
+        await sleep(250);
+        badge2 = await execJs('window.__zyTest.badge()');
+        if (badge2 !== '运行中') break;
+      }
+      const out2 = await execJs('window.__zyTest.output()');
+      add('语法检查成功', badge2 === '成功' && out2.indexOf('语法正确') >= 0, badge2 + ' / ' + out2.slice(0, 80));
+
+      /* 动态编译（快，体积小） */
+      await execJs('window.__zyTest.compile(\'dynamic\')');
+      let badge3 = '';
+      for (let i = 0; i < 120; i++) {
+        await sleep(250);
+        badge3 = await execJs('window.__zyTest.badge()');
+        if (badge3 !== '编译中') break;
+      }
+      const out3 = await execJs('window.__zyTest.output()');
+      compileDynOk = badge3 === '成功' && out3.indexOf('动态编译') >= 0;
+      add('动态编译成功', compileDynOk, badge3 + ' / ' + out3.slice(0, 100));
+    }
+  } catch (e) {
+    add('自测过程无异常', false, String((e && e.message) || e));
+  }
+
+  fail = checks.filter((c) => !c.ok).length;
+  const report = {
+    pass: checks.length - fail,
+    fail: fail,
+    checks: checks,
+  };
+  try {
+    fs.writeFileSync(reportPath, JSON.stringify(report, null, 2), 'utf8');
+  } catch (_e) { /* ignore */ }
+
+  forceClose = true;
+  if (win) win.close();
+  app.exit(fail === 0 ? 0 : 1);
+}
+
+/* ---------- 窗口 ---------- */
+
+function createWindow() {
+  Menu.setApplicationMenu(null);
+
+  win = new BrowserWindow({
+    width: 1280,
+    height: 840,
+    minWidth: 920,
+    minHeight: 560,
+    frame: false,
+    show: false,
+    backgroundColor: '#0e1117',
+    title: '中语编辑器',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      spellcheck: false,
+      sandbox: false,
+    },
+  });
+
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+
+  /* 调试：--screenshot=<png 路径> 截取窗口后退出（用于自动化验证 UI） */
+  const shotArg = process.argv.find((a) => typeof a === 'string' && a.indexOf('--screenshot=') === 0);
+  if (shotArg) {
+    const shotPath = shotArg.slice('--screenshot='.length);
+    win.webContents.once('did-finish-load', () => {
+      const delayArg = process.argv.find((a) => typeof a === 'string' && a.indexOf('--screenshot-delay=') === 0);
+      const delay = delayArg ? parseInt(delayArg.slice('--screenshot-delay='.length), 10) || 1200 : 1200;
+      setTimeout(async () => {
+        try {
+          const img = await win.webContents.capturePage();
+          fs.writeFileSync(shotPath, img.toPNG());
+        } catch (_e) { /* ignore */ }
+        forceClose = true;
+        if (win) win.close();
+        app.quit();
+      }, delay);
+    });
+  }
+
+  win.once('ready-to-show', () => { win.show(); });
+
+  if (process.env.ZY_DEBUG) {
+    win.webContents.on('console-message', (_e, level, message, line, source) => {
+      console.error('[renderer]', message, '(' + source + ':' + line + ')');
+    });
+    win.webContents.on('render-process-gone', (_e, d) => {
+      console.error('[renderer-gone]', JSON.stringify(d));
+    });
+    win.webContents.on('did-fail-load', (_e, code, desc) => {
+      console.error('[load-fail]', code, desc);
+    });
+  }
+
+  win.webContents.on('did-finish-load', () => {
+    if (pendingOpenFile) {
+      win.webContents.send('app:open-file', pendingOpenFile);
+      pendingOpenFile = null;
+    }
+    const selftestArg = process.argv.find((a) => typeof a === 'string' && a.indexOf('--selftest=') === 0);
+    if (selftestArg) {
+      uiSelftest(selftestArg.slice('--selftest='.length));
+    }
+    if (process.argv.indexOf('--autorun') >= 0) {
+      setTimeout(() => {
+        if (win && !win.isDestroyed()) win.webContents.send('app:autorun');
+      }, 800);
+    }
+  });
+
+  win.on('close', (e) => {
+    if (forceClose) return;
+    if (!dirty) return;
+    e.preventDefault();
+    win.webContents.send('app:request-close');
+  });
+
+  win.on('closed', () => { win = null; });
+}
+
+/* ---------- IPC ---------- */
+
+ipcMain.handle('app:info', () => ({
+  version: APP_VERSION,
+  compiler: findCompiler(),
+  platform: process.platform,
+}));
+
+ipcMain.handle('dialog:open', async () => {
+  const r = await dialog.showOpenDialog(win, {
+    title: '打开中语源文件',
+    filters: [
+      { name: '中语源文件', extensions: ['zy'] },
+      { name: '所有文件', extensions: ['*'] },
+    ],
+    properties: ['openFile'],
+  });
+  if (!r || r.canceled || !r.filePaths.length) return null;
+  return readSource(r.filePaths[0]);
+});
+
+ipcMain.handle('file:open-path', (_e, filePath) => {
+  if (!filePath) return null;
+  return readSource(filePath);
+});
+
+ipcMain.handle('file:save', (_e, arg) => {
+  try {
+    fs.writeFileSync(arg.path, arg.content, 'utf8');
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: String((e && e.message) || e) };
+  }
+});
+
+ipcMain.handle('dialog:save-as', async (_e, arg) => {
+  const r = await dialog.showSaveDialog(win, {
+    title: '另存为',
+    defaultPath: arg.suggested || '未命名.zy',
+    filters: [
+      { name: '中语源文件', extensions: ['zy'] },
+      { name: '所有文件', extensions: ['*'] },
+    ],
+  });
+  if (!r || r.canceled || !r.filePath) return null;
+  try {
+    fs.writeFileSync(r.filePath, arg.content, 'utf8');
+    return { path: r.filePath, name: path.basename(r.filePath) };
+  } catch (e) {
+    return { error: String((e && e.message) || e) };
+  }
+});
+
+ipcMain.handle('compiler:choose', async () => {
+  const r = await dialog.showOpenDialog(win, {
+    title: '选择 中语.exe（编译器）',
+    filters: [{ name: '可执行文件', extensions: ['exe'] }],
+    properties: ['openFile'],
+  });
+  if (!r || r.canceled || !r.filePaths.length) return null;
+  chosenCompiler = r.filePaths[0];
+  return chosenCompiler;
+});
+
+ipcMain.handle('run:start', (_e, arg) => {
+  if (runProc) return { ok: false, error: '已有运行中的进程，请先停止。' };
+
+  const compiler = findCompiler();
+  if (!compiler) {
+    return { ok: false, error: '未找到 中语.exe，请点击右上角选择编译器。' };
+  }
+
+  const args = arg.mode === 'check' ? ['check', arg.filePath] : ['run', arg.filePath];
+  let proc;
+  try {
+    proc = spawn(compiler, args, {
+      cwd: path.dirname(arg.filePath),
+      windowsHide: true,
+    });
+  } catch (e) {
+    return { ok: false, error: String((e && e.message) || e) };
+  }
+
+  runProc = proc;
+
+  proc.stdout.on('data', (d) => {
+    if (win && !win.isDestroyed()) {
+      win.webContents.send('run:chunk', { stream: 'out', text: d.toString('utf8') });
+    }
+  });
+
+  proc.stderr.on('data', (d) => {
+    if (win && !win.isDestroyed()) {
+      win.webContents.send('run:chunk', { stream: 'err', text: d.toString('utf8') });
+    }
+  });
+
+  proc.on('error', (e) => {
+    runProc = null;
+    if (win && !win.isDestroyed()) {
+      win.webContents.send('run:done', { code: -1, error: String((e && e.message) || e) });
+    }
+  });
+
+  proc.on('close', (code) => {
+    runProc = null;
+    if (win && !win.isDestroyed()) {
+      win.webContents.send('run:done', { code: typeof code === 'number' ? code : -1 });
+    }
+  });
+
+  return { ok: true, compiler };
+});
+
+ipcMain.handle('compile:start', (_e, arg) => {
+  if (runProc) return { ok: false, error: '已有运行中的进程，请先停止。' };
+
+  const compiler = findCompiler();
+  if (!compiler) {
+    return { ok: false, error: '未找到 中语.exe，请点击右上角选择编译器。' };
+  }
+
+  const outPath = arg.filePath.replace(/\.zy$/i, '.exe');
+  const args = ['compile', arg.filePath, '-o', outPath];
+  if (arg.mode === 'dynamic') args.push('--dynamic');
+
+  let proc;
+  try {
+    proc = spawn(compiler, args, { cwd: path.dirname(arg.filePath), windowsHide: true });
+  } catch (e) {
+    return { ok: false, error: String((e && e.message) || e) };
+  }
+
+  runProc = proc;
+  proc.stdout.on('data', (d) => {
+    if (win && !win.isDestroyed()) {
+      win.webContents.send('run:chunk', { stream: 'out', text: d.toString('utf8') });
+    }
+  });
+  proc.stderr.on('data', (d) => {
+    if (win && !win.isDestroyed()) {
+      win.webContents.send('run:chunk', { stream: 'err', text: d.toString('utf8') });
+    }
+  });
+  proc.on('error', (e) => {
+    runProc = null;
+    if (win && !win.isDestroyed()) {
+      win.webContents.send('run:done', { code: -1, error: String((e && e.message) || e) });
+    }
+  });
+  proc.on('close', (code) => {
+    runProc = null;
+    if (win && !win.isDestroyed()) {
+      win.webContents.send('run:done', { code: typeof code === 'number' ? code : -1, outPath });
+    }
+  });
+
+  return { ok: true, outPath };
+});
+
+ipcMain.handle('run:stop', () => {
+  if (runProc) {
+    try { runProc.kill(); } catch (_e) { /* ignore */ }
+  }
+  return true;
+});
+
+ipcMain.on('window:minimize', () => { if (win) win.minimize(); });
+ipcMain.on('window:maximize', () => {
+  if (!win) return;
+  if (win.isMaximized()) win.unmaximize();
+  else win.maximize();
+});
+ipcMain.on('window:close', () => { if (win) win.close(); });
+ipcMain.on('app:dirty', (_e, v) => { dirty = !!v; if (process.env.ZY_DEBUG) console.error('[dirty]', dirty); });
+ipcMain.on('app:close-confirm', () => {
+  forceClose = true;
+  if (win) win.close();
+});
+
+/* ---------- 启动 ---------- */
+
+function findZyArg(argv) {
+  for (let i = 1; i < argv.length; i++) {
+    const a = argv[i];
+    if (typeof a === 'string' && /\.zy$/i.test(a)) {
+      try {
+        if (fs.existsSync(a)) return path.resolve(a);
+      } catch (_e) { /* ignore */ }
+    }
+  }
+  return null;
+}
+
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on('second-instance', (_e, argv) => {
+    if (!win) return;
+    if (win.isMinimized()) win.restore();
+    win.focus();
+    const f = findZyArg(argv);
+    if (f) win.webContents.send('app:open-file', f);
+  });
+
+  app.whenReady().then(() => {
+    try {
+      pendingOpenFile = findZyArg(process.argv);
+    } catch (_e) {
+      pendingOpenFile = null;
+    }
+    createWindow();
+  });
+
+  app.on('window-all-closed', () => { app.quit(); });
+}

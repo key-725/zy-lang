@@ -1,0 +1,8 @@
+{
+  "name": "zy-editor-ui",
+  "productName": "中语编辑器",
+  "version": "0.1.0",
+  "private": true,
+  "description": "中语编辑器（HTML + CSS + SVG + Electron，编译器调用 中语.exe）",
+  "main": "main.js"
+}

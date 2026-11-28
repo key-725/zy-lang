@@ -39,6 +39,15 @@ zy-lang/
 - [docs/ADR.md](docs/ADR.md) —— 架构决策记录
 - [PROGRESS.md](PROGRESS.md) —— 开发进度（断点续跑手册）
 
+## 编译为 exe（静态 / 动态）
+
+```powershell
+.\中语.exe compile 程序.zy              # 静态编译：~89 MB，完全自包含
+.\中语.exe compile 程序.zy --dynamic    # 动态编译：~105 KB，需 中语.exe 同目录
+```
+
+编译前自动做语法检查，有错不产出 exe。详见 [docs/编译为exe.md](docs/编译为exe.md)。
+
 ## 图形化编辑器（C 语言内核）
 
 `editor/main.c` 用纯 C（Win32 API）实现了一个图形化编辑器，

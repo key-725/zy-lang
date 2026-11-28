@@ -1,4 +1,4 @@
-# 中语编辑器（C 语言内核）
+# 中语编辑器（Electron + HTML/CSS/SVG）
 
 用 **C 语言（纯 Win32 API）** 实现的图形化编辑器，作为「中语」语言的官方配套编辑器。
 编辑 `.zy` 源码，按 `F5` 时调用同目录的 **`中语.exe`**（词法/语法/解释器）编译运行，
@@ -48,3 +48,46 @@ node tools/run-tests.mjs editor     # 仅跑编辑器测试
 编辑器**不内嵌**编译器：运行时调用独立的 `中语.exe`；
 查找顺序为「同目录 → 当前目录 → 上级 dist/ → 环境变量 ZY_EXE」，
 也可在「运行 → 选择中语.exe」中手动指定。
+
+## Electron 版（当前）
+
+UI 已迁移到 **HTML + CSS + SVG + Electron**，位于 [`ui/`](ui/)：
+
+```
+editor/ui/
+├─ main.js              主进程（窗口/文件/子进程/IPC）
+├─ preload.js           安全桥（contextIsolation）
+└─ renderer/
+   ├─ index.html       结构（SVG 图标全内联）
+   ├─ styles.css       深色主题
+   ├─ app.js           高亮/行号/交互/编译运行
+   └─ langdef.json     从 src/langdef 生成（关键字/内建）
+```
+
+### 运行
+
+```powershell
+node tools/gen-editor-ui.mjs     # 生成 langdef.json
+node tools/dev-editor.mjs        # 启动开发版
+```
+
+### 快捷键
+
+| 按键 | 功能 |
+| --- | --- |
+| F5 | 运行（调用 中语.exe run） |
+| Ctrl+F5 | 语法检查 |
+| Ctrl+B | 静态编译为 exe |
+| Ctrl+Shift+B | 动态编译为 exe |
+| Ctrl+N/O/S | 新建 / 打开 / 保存 |
+
+### 自测
+
+```powershell
+node tools/verify-editor-ui.mjs   # 无头自测（7 项）
+```
+
+## Win32 版（初版，保留）
+
+第一版用纯 C + Win32 API 实现，源码在 [`main.c`](main.c)，
+构建：`node tools/build-editor.mjs` → `dist/编辑器.exe`。
