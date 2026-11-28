@@ -74,7 +74,27 @@ for (const p of 结果) {
   }
 }
 
-/* 3) 自动签名（若证书存在） */
+
+/* 4) 组装启动器：核心程序改名，启动器顶上原文件名
+ *
+ * 原因：Chromium 沙箱在受限环境无法初始化，会在主进程脚本之前崩溃，
+ * 必须在进程创建时带 --no-sandbox。JS 侧无法干预，故用一个 C 启动器代劳。 */
+for (const p of 结果) {
+  const 公开名 = path.join(p, '中语编辑器.exe');
+  const 核心名 = path.join(p, 'zy-editor-core.exe');
+  const 启动器源 = path.join(root, 'tmp', 'zy-editor-launcher.exe');
+  if (fs.existsSync(公开名) && fs.existsSync(启动器源)) {
+    try {
+      fs.rmSync(核心名, { force: true });
+      fs.renameSync(公开名, 核心名);
+      fs.copyFileSync(启动器源, 公开名);
+      console.log('  + 启动器 → 中语编辑器.exe（核心：zy-editor-core.exe）');
+    } catch (e) {
+      console.log('  启动器组装失败：' + String(e && e.message || e));
+    }
+  }
+}
+/* 5) 自动签名（若证书存在） */
 const 证书 = path.join(root, 'tools', 'certs', 'zy-codesign.pfx');
 if (fs.existsSync(证书)) {
   console.log('');

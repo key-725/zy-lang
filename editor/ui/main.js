@@ -1,6 +1,45 @@
 'use strict';
 
 const { app, BrowserWindow, ipcMain, dialog, Menu } = require('electron');
+
+/* ---------- 沙箱兼容：必要时带 --no-sandbox 重启自身 ---------- */
+/* Chromium 沙箱初始化早于主进程脚本执行，因此 appendSwitch 来不及生效。
+ * 受限环境（AppContainer、受限令牌、某些远程会话）里沙箱无法创建，
+ * 进程会直接崩溃且没有任何日志。这里在检测到「未带 --no-sandbox」时，
+ * 用带该参数的命令行重新拉起自己，然后退出当前实例。 */
+function 确保无沙箱启动() {
+  const args = process.argv.slice(1);
+  if (args.some((a) => a === "--no-sandbox" || a === "--disable-sandbox")) return true;
+  try {
+    const { spawn } = require("node:child_process");
+    const 子 = spawn(process.execPath, [...args, "--no-sandbox"], {
+      detached: true,
+      stdio: "ignore",
+      windowsHide: false,
+    });
+    子.unref();
+    return false;
+  } catch (e) {
+    /* 重启失败就继续当前进程，至少 appendSwitch 能兜住一部分环境 */
+    return true;
+  }
+}
+
+if (!确保无沙箱启动()) {
+  app.exit(0);
+}
+
+/* ---------- 启动开关（必须在 app ready 之前设置） ---------- */
+/* 这些环境禁用 Chromium 沙箱，否则进程会在初始化阶段直接崩溃：
+ *   · 受限账户 / AppContainer 容器（如企业管控、远程会话）
+ *   · 无法创建沙箱所需的受限访问令牌
+ * 表现为：双击无反应、退出码 0x80000003 / 0xFFFF0003、无任何日志。
+ * 禁用沙箱后功能不受影响（编辑器不加载远程内容，且已启用 contextIsolation）。 */
+app.commandLine.appendSwitch("no-sandbox");
+app.commandLine.appendSwitch("disable-gpu-sandbox");
+/* 崩溃上报在受限网络下会刷错误日志，一并关闭 */
+app.commandLine.appendSwitch("disable-crash-reporter");
+app.commandLine.appendSwitch("disable-breakpad");
 const path = require('node:path');
 const fs = require('node:fs');
 const { spawn } = require('node:child_process');
@@ -13,6 +52,31 @@ let forceClose = false;
 let runProc = null;
 let pendingOpenFile = null;
 let chosenCompiler = null;
+
+/* ---------- 便携模式：用户数据放在 exe 同目录 ---------- */
+/* 默认 userData 在 %APPDATA%\中语编辑器，某些环境（受限账户/漫游配置）不可写，
+ * 会导致 Electron 启动时崩溃。改为优先使用 exe 同目录的 userdata 文件夹，
+ * 不可写时再退回系统默认位置。 */
+function 设置便携数据目录() {
+  try {
+    const exeDir = path.dirname(app.getPath("exe"));
+    const 便携 = path.join(exeDir, "userdata");
+    fs.mkdirSync(便携, { recursive: true });
+    /* 探测可写性 */
+    const probe = path.join(便携, ".probe");
+    fs.writeFileSync(probe, "x");
+    fs.rmSync(probe, { force: true });
+    app.setPath("userData", 便携);
+    app.setPath("sessionData", 便携);
+    app.setPath("cache", path.join(便携, "cache"));
+    console.log("[zy] userData ->", 便携);
+  } catch (e) {
+    console.error("[zy] 便携数据目录不可用，退回默认：", String((e && e.message) || e));
+  }
+}
+
+/* 必须在 app ready 之前调用 */
+设置便携数据目录();
 
 /* ---------- 定位 中语.exe ---------- */
 

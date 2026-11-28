@@ -21,6 +21,7 @@ const 目标 = [
   path.join(root, 'dist', '中语启动器.exe'),
   path.join(root, 'dist', '编辑器.exe'),
   path.join(root, 'dist', '中语编辑器-win32-x64', '中语编辑器.exe'),
+  path.join(root, 'dist', '中语编辑器-win32-x64', 'zy-editor-core.exe'),
 ];
 
 function 找Signtool() {

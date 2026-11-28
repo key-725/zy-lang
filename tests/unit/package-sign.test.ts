@@ -13,7 +13,10 @@ const 编辑器官网 = path.join(dist, '中语编辑器-win32-x64');
 test('Electron 编辑器已打包为便携目录（含 exe 与资源）', (t) => {
   const exe = path.join(编辑器官网, '中语编辑器.exe');
   if (!fs.existsSync(exe)) { t.skip('未打包 Electron 编辑器'); return; }
-  assert.ok(fs.statSync(exe).size > 100 * 1024 * 1024, 'exe 应含 Chromium（>100 MB）');
+  /* 现在 exe 是小启动器，Chromium 在 zy-editor-core.exe 里 */
+  const 核心 = path.join(编辑器官网, 'zy-editor-core.exe');
+  const 目标 = fs.existsSync(核心) ? 核心 : exe;
+  assert.ok(fs.statSync(目标).size > 100 * 1024 * 1024, '应含 Chromium（>100 MB）');
   assert.ok(fs.existsSync(path.join(编辑器官网, 'resources', 'app.asar')), '应有 app.asar');
   assert.ok(fs.existsSync(path.join(编辑器官网, 'locales')), '应有 locales');
 });
@@ -91,4 +94,34 @@ test('证书私钥不入库（.gitignore 已排除）', () => {
   const gi = fs.readFileSync(path.join(仓库, '.gitignore'), 'utf8');
   assert.ok(gi.indexOf('*.pfx') >= 0, '.gitignore 应排除 *.pfx');
   assert.ok(gi.indexOf('tools/certs/') >= 0, '.gitignore 应排除证书目录');
+});
+
+
+test('编辑器打包为「启动器 + 核心」双文件结构', (t) => {
+  const exe = path.join(编辑器官网, '中语编辑器.exe');
+  const 核心 = path.join(编辑器官网, 'zy-editor-core.exe');
+  if (!fs.existsSync(exe)) { t.skip('未打包'); return; }
+  assert.ok(fs.existsSync(核心), '应有 zy-editor-core.exe（Electron 核心）');
+  const 启动器大小 = fs.statSync(exe).size;
+  const 核心大小 = fs.statSync(核心).size;
+  assert.ok(启动器大小 < 1024 * 1024, '启动器应小于 1 MB，实际 ' + 启动器大小);
+  assert.ok(核心大小 > 100 * 1024 * 1024, '核心应大于 100 MB，实际 ' + 核心大小);
+});
+
+test('编辑器可无参数启动（模拟双击，不崩溃）', async (t) => {
+  const exe = path.join(编辑器官网, '中语编辑器.exe');
+  if (!fs.existsSync(exe)) { t.skip('未打包'); return; }
+
+  const { spawn } = await import('node:child_process');
+  const child = spawn(exe, [], { cwd: 编辑器官网, stdio: 'ignore' });
+
+  let 已退出 = false;
+  child.on('exit', () => { 已退出 = true; });
+
+  await new Promise((r) => setTimeout(r, 7000));
+
+  const 存活 = !已退出;
+  try { child.kill(); } catch { /* 忽略 */ }
+
+  assert.ok(存活, '启动 7 秒后应仍存活（窗口已打开）；若立即退出说明启动器未拉起核心');
 });
