@@ -40,6 +40,13 @@ app.commandLine.appendSwitch("disable-gpu-sandbox");
 /* 崩溃上报在受限网络下会刷错误日志，一并关闭 */
 app.commandLine.appendSwitch("disable-crash-reporter");
 app.commandLine.appendSwitch("disable-breakpad");
+
+/* 编辑器不加载网络资源，禁用磁盘缓存可避免：
+ *   "Unable to move the cache: 拒绝访问" —— 某些环境下 Chromium
+ *   无法重命名/移动缓存目录，导致启动卡顿或失败。 */
+app.commandLine.appendSwitch("disable-http-cache");
+app.commandLine.appendSwitch("disk-cache-size", "1048576");
+app.commandLine.appendSwitch("disable-gpu-shader-disk-cache");
 const path = require('node:path');
 const fs = require('node:fs');
 const { spawn } = require('node:child_process');
@@ -58,20 +65,46 @@ let chosenCompiler = null;
  * 会导致 Electron 启动时崩溃。改为优先使用 exe 同目录的 userdata 文件夹，
  * 不可写时再退回系统默认位置。 */
 function 设置便携数据目录() {
+  let 便携 = null;
   try {
     const exeDir = path.dirname(app.getPath("exe"));
-    const 便携 = path.join(exeDir, "userdata");
+    便携 = path.join(exeDir, "userdata");
+
+    /* 若上次异常退出留下锁/损坏的缓存目录，Chromium 会报
+     * "Unable to move the cache: 拒绝访问"，进而无法启动。
+     * 这里检测并清理：删除 Local State 与各 Cache 目录。 */
+    const 可疑 = [
+      path.join(便携, "SingletonLock"),
+      path.join(便携, "SingletonCookie"),
+      path.join(便携, "SingletonSocket"),
+    ];
+    const 缓存目录 = ["Cache", "GPUCache", "Code Cache", "DawnGraphiteCache", "DawnWebGPUCache", "GrShaderCache", "GPUPersistentCache"];
+
+    const 需要清理 = 可疑.some((f) => { try { return fs.existsSync(f); } catch { return false; } });
+    if (需要清理) {
+      try {
+        for (const f of 可疑) fs.rmSync(f, { force: true });
+        for (const d of 缓存目录) fs.rmSync(path.join(便携, d), { recursive: true, force: true });
+        console.log("[zy] 已清理上次残留的锁与缓存");
+      } catch { /* 忽略 */ }
+    }
+
     fs.mkdirSync(便携, { recursive: true });
     /* 探测可写性 */
     const probe = path.join(便携, ".probe");
     fs.writeFileSync(probe, "x");
     fs.rmSync(probe, { force: true });
+
     app.setPath("userData", 便携);
     app.setPath("sessionData", 便携);
-    app.setPath("cache", path.join(便携, "cache"));
+    app.setPath("cache", path.join(便携, "Cache"));
     console.log("[zy] userData ->", 便携);
   } catch (e) {
+    /* 便携目录不可用：退回系统默认位置 */
     console.error("[zy] 便携数据目录不可用，退回默认：", String((e && e.message) || e));
+    try {
+      if (便携) fs.rmSync(便携, { recursive: true, force: true });
+    } catch { /* 忽略 */ }
   }
 }
 

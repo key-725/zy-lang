@@ -47,9 +47,11 @@ const bat = path.join(tmp, 'build-launcher.bat');
 const bat内容 = [
   '@echo off',
   'call "' + vcvars + '" >nul 2>&1',
-  'cl /nologo /utf-8 /std:c17 /MT /O2 /W3 /Fo:"' + path.join(tmp, 'launcher.obj') + '" /Fe:"' + out + '" "' + src + '" /link /SUBSYSTEM:CONSOLE user32.lib >"' + log + '" 2>&1',
+  /* 先由 rc.exe 编译资源，再把 .res 交给链接器 */
+  'rc /nologo /fo ' + path.join(tmp, 'launcher.res') + ' "' + path.join(root, 'assets', 'launcher.rc') + '"',
+  'cl /nologo /utf-8 /std:c17 /MT /O2 /W3 /Fo:"' + path.join(tmp, 'launcher.obj') + '" /Fe:"' + out + '" "' + src + '" "' + path.join(tmp, 'launcher.res') + '" /link /SUBSYSTEM:CONSOLE user32.lib >"' + log + '" 2>&1',
   'echo CL_EXIT:%ERRORLEVEL% >>"' + log + '"',
-].join('\r\n');
+].join(String.fromCharCode(13, 10));
 fs.writeFileSync(bat, bat内容, 'utf8');
 spawnSync('cmd.exe', ['/c', bat], { encoding: 'utf8', timeout: 180000, cwd: tmp });
 

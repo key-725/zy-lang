@@ -63,12 +63,27 @@ const nodeNoSig = path.join(tmp, 'node-nosig.exe');
 跑(process.execPath, [path.join(root, 'tools', 'remove-authenticode.mjs'), nodeSrc, nodeNoSig]);
 console.log("✔ 剥离签名 → tmp/node-nosig.exe");
 
+// 3.5) 给底座加图标与版本信息（必须在注入前：注入后改节表会破坏 SEA 偏移）
+const 底座脚本 = path.join(root, 'tools', 'prepare-sea-base.mjs');
+const 底座图标 = path.join(tmp, 'node-iconed.exe');
+let 待注入 = nodeNoSig;
+if (fs.existsSync(底座脚本)) {
+  const r = spawnSync(process.execPath, [底座脚本, nodeNoSig, 底座图标], { encoding: 'utf8', timeout: 180000, cwd: root });
+  if (r.status === 0 && fs.existsSync(底座图标)) {
+    待注入 = 底座图标;
+    console.log('✔ 底座图标就绪');
+  } else {
+    console.log('⚠ 底座图标失败，继续：' + ((r.stderr || '') + (r.stdout || '')).slice(0, 200));
+  }
+}
+
 // 4) postject 注入（Node 24 用 NODE_SEA_FUSE sentinel）
 const 注入副本 = path.join(dist, '中语.exe');
-fs.copyFileSync(nodeNoSig, 注入副本);
+fs.copyFileSync(待注入, 注入副本);
 跑(process.execPath, [
   path.join(tmp, 'postject', 'node_modules', 'postject', 'dist', 'cli.js'),
   注入副本, 'NODE_SEA_BLOB', path.join(tmp, 'sea-prep.blob'),
   '--sentinel-fuse', 'NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2',
 ]);
 console.log('✔ dist/中语.exe 构建完成（' + fs.statSync(注入副本).size + ' 字节）');
+

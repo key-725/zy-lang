@@ -38,6 +38,7 @@ const 结果 = await packager({
   out: dist,
   name: '中语编辑器',
   electronVersion: electronVer,
+  icon: path.join(root, 'assets', 'zy.ico'),
   platform: 'win32',
   arch: 'x64',
   overwrite: true,
@@ -94,6 +95,13 @@ for (const p of 结果) {
     }
   }
 }
+/* 4.5) 设置图标（rcedit）；必须在签名之前 */
+const 图标脚本 = path.join(root, 'tools', 'set-icons.mjs');
+if (fs.existsSync(path.join(root, 'assets', 'zy.ico')) && fs.existsSync(图标脚本)) {
+  console.log('');
+  spawnSync(process.execPath, [图标脚本], { cwd: root, stdio: 'inherit' });
+}
+
 /* 5) 自动签名（若证书存在） */
 const 证书 = path.join(root, 'tools', 'certs', 'zy-codesign.pfx');
 if (fs.existsSync(证书)) {

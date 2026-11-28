@@ -53,9 +53,11 @@ const bat = path.join(tmp, 'build-editor.bat');
 const bat内容 = [
   '@echo off',
   'call "' + vcvars + '" >nul 2>&1',
-  'cl /nologo /utf-8 /std:c17 /MT /O2 /W3 /Fo:"' + path.join(tmp, 'editor.obj') + '" /Fe:"' + out + '" "' + src + '" /link /SUBSYSTEM:WINDOWS user32.lib gdi32.lib comdlg32.lib shell32.lib >"' + log + '" 2>&1',
+  /* 先由 rc.exe 编译资源，再把 .res 交给链接器 */
+  'rc /nologo /fo ' + path.join(tmp, 'editor.res') + ' "' + path.join(root, 'assets', 'winner-editor.rc') + '"',
+  'cl /nologo /utf-8 /std:c17 /MT /O2 /W3 /Fo:"' + path.join(tmp, 'editor.obj') + '" /Fe:"' + out + '" "' + src + '" "' + path.join(tmp, 'editor.res') + '" /link /SUBSYSTEM:WINDOWS user32.lib gdi32.lib comdlg32.lib shell32.lib >"' + log + '" 2>&1',
   'echo CL_EXIT:%ERRORLEVEL% >>"' + log + '"',
-].join('\r\n');
+].join(String.fromCharCode(13, 10));
 fs.writeFileSync(bat, bat内容, 'utf8');
 const r = spawnSync('cmd.exe', ['/c', bat], { encoding: 'utf8', timeout: 180000, cwd: tmp });
 
@@ -96,7 +98,7 @@ const 说明 = [
   '  命令行运行：编辑器.exe --selftest',
   '  （检查编码、文件读写、定位编译器、调用 中语.exe 运行，共 5 项）',
   '',
-].join('\r\n');
+].join(String.fromCharCode(13, 10));
 fs.writeFileSync(path.join(dist, '使用说明-编辑器.txt'), 说明, 'utf8');
 fs.renameSync(out, 最终名);
 console.log('✔ dist/编辑器.exe 构建完成（' + fs.statSync(最终名).size + ' 字节）');
