@@ -5,3 +5,8 @@ tmp/
 .probe/
 .DS_Store
 *.obj
+
+# 签名证书私钥（绝不入库）
+*.pfx
+*.pvk
+tools/certs/

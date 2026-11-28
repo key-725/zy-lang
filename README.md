@@ -48,6 +48,17 @@ zy-lang/
 
 编译前自动做语法检查，有错不产出 exe。详见 [docs/编译为exe.md](docs/编译为exe.md)。
 
+## 软件签名
+
+4 个 exe 均使用 Authenticode 签名（SHA-256 + RFC3161 时间戳）：
+
+```powershell
+node tools/sign-exes.mjs            # 签名
+node tools/sign-exes.mjs --verify   # 验证
+```
+
+详见 [docs/软件签名.md](docs/软件签名.md)。
+
 ## 图形化编辑器（C 语言内核）
 
 `editor/main.c` 用纯 C（Win32 API）实现了一个图形化编辑器，
