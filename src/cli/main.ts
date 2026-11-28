@@ -11,6 +11,7 @@
  * 退出码：0 成功 / 1 程序或文件错误 / 2 用法错误
  */
 import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { tokenize } from '../lexer/lexer.ts';
 import { parseProgram } from '../parser/parser.ts';
 import { dumpAST } from '../ast/dump.ts';
@@ -19,6 +20,7 @@ import { 解释器 } from '../interp/interp.ts';
 import { 启动REPL } from './repl.ts';
 import { 编译为exe, 默认输出, 找宿主exe, 找启动器 } from '../build/compiler.ts';
 import { 读包 } from '../build/pkg.ts';
+import { 编译原生 } from '../build/native/native.ts';
 
 const VERSION = '0.1.0';
 
@@ -49,6 +51,7 @@ function usage(): void {
   console.error('  compile <文件>  编译为独立 exe');
   console.error('                  --dynamic  动态链接（小体积，需 中语.exe）');
   console.error('                  --static   静态链接（自包含，默认）');
+  console.error('                  --native   原生编译（AST→C→机器码，约 150 KB，零依赖）');
   console.error('                  --no-sign  不自动重签产物');
   console.error('  repl            交互式解释器');
   console.error('  --version       显示版本');
@@ -63,6 +66,7 @@ function 编译命令(argv: string[]): number {
     return 2;
   }
 
+  const 原生 = argv.includes('--native');
   const 模式 = argv.includes('--dynamic') ? 'dynamic' : 'static';
   const 自动签名 = !argv.includes('--no-sign');
   const oIdx = argv.findIndex((a) => a === '-o' || a === '--out');
@@ -75,6 +79,36 @@ function 编译命令(argv: string[]): number {
 
   const 宿主 = 找宿主exe(process.execPath);
   const 启动器 = 找启动器(process.execPath);
+
+  /* 原生编译：AST → C → MSVC → 原生 exe（零依赖，约 150 KB） */
+  if (原生) {
+    let 源码文本: string;
+    try {
+      源码文本 = fs.readFileSync(文件, 'utf8');
+    } catch {
+      console.error('中语：无法读取「' + 文件 + '」');
+      return 1;
+    }
+    let 程序对象;
+    try {
+      const toks = tokenize(源码文本, 文件);
+      程序对象 = parseProgram(toks, 文件);
+    } catch (e) {
+      打印错误(e);
+      return 1;
+    }
+    const 原生结果 = 编译原生(程序对象, 输出, { 名称: 文件, 工作目录: path.dirname(path.resolve(输出)) });
+    if (!原生结果.ok) {
+      console.error('中语：' + (原生结果.错误 ?? '原生编译失败'));
+      return 1;
+    }
+    const kb = ((原生结果.字节数 ?? 0) / 1024).toFixed(1);
+    console.log('编译成功：' + 原生结果.输出);
+    console.log('  模式：原生编译（AST → C → 机器码）');
+    console.log('  体积：' + kb + ' KB');
+    console.log('  依赖：无（静态链接 CRT）');
+    return 0;
+  }
 
   const 结果 = 编译为exe({ 源文件: 文件, 输出文件: 输出, 模式, 宿主exe: 宿主 ?? '', 启动器exe: 启动器 ?? undefined, 自动签名 });
   if (!结果.ok) {

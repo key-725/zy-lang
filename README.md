@@ -43,7 +43,8 @@ zy-lang/
 
 ```powershell
 .\中语.exe compile 程序.zy              # 静态编译：~89 MB，完全自包含
-.\中语.exe compile 程序.zy --dynamic    # 动态编译：~105 KB，需 中语.exe 同目录
+.\中语.exe compile 程序.zy --dynamic    # 动态编译：~150 KB，需 中语.exe 同目录
+.\中语.exe compile 程序.zy --native     # 原生编译：~145 KB，零依赖 ★推荐
 ```
 
 编译前自动做语法检查，有错不产出 exe。详见 [docs/编译为exe.md](docs/编译为exe.md)。
