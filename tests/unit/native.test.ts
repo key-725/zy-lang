@@ -105,10 +105,10 @@ test('原生编译：全部示例输出与解释器一致', (t) => {
     const 输出 = path.join(隔离, 'p' + i + '.exe');
     try { fs.rmSync(输出, { force: true }); } catch {}
     const c = spawnSync(exe, ['compile', 源, '--native', '-o', 输出], { cwd: 隔离, encoding: 'utf8', timeout: 300000 });
-    if (!c.stdout || !c.stdout.includes('编译成功')) { 失败.push(文件[i] + ': 编译失败'); continue; }
+    if (!c.stdout || !c.stdout.includes('编译成功')) { 失败.push(文件[i] + ': 编译失败：' + ((c.stdout || '') + (c.stderr || '')).trim().slice(-500)); continue; }
     const run = spawnSync(输出, [], { cwd: 隔离, encoding: 'utf8', timeout: 30000 });
     const 参考 = spawnSync(exe, ['run', 源], { cwd: 隔离, encoding: 'utf8', timeout: 30000 });
-    if ((run.stdout || '').trim() !== (参考.stdout || '').trim()) 失败.push(文件[i] + ': 输出不一致');
+    if ((run.stdout || '').trim() !== (参考.stdout || '').trim()) 失败.push(文件[i] + ': 输出不一致：原生=' + JSON.stringify((run.stdout || '').trim().slice(-300)) + '；解释器=' + JSON.stringify((参考.stdout || '').trim().slice(-300)));
   }
 
   assert.deepEqual(失败, [], '所有示例应与解释器一致：' + 失败.join('; '));

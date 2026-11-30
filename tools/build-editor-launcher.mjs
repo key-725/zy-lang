@@ -55,3 +55,13 @@ if (!fs.existsSync(out)) {
   process.exit(1);
 }
 console.log('✔ 启动器已构建：' + out + '（' + fs.statSync(out).size + ' B）');
+
+/* 签名（须在图标设置之后：签名会改写文件） */
+const 签名脚本 = path.join(root, 'tools', 'sign-one.mjs');
+if (fs.existsSync(path.join(root, 'tools', 'certs', 'zy-codesign.pfx')) && fs.existsSync(签名脚本)) {
+  console.log('');
+  console.log('=== 代码签名 ===');
+  const 签 = spawnSync(process.execPath, [签名脚本, out], { cwd: root, stdio: 'inherit', timeout: 600000 });
+  /* 文件被占用等情况下签名可能失败；启动器本身仍可用，不阻断构建。 */
+  if (签.status !== 0) console.warn('⚠ 启动器签名失败（文件可能被占用），产物仍可使用');
+}

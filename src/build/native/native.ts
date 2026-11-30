@@ -37,12 +37,13 @@ export function 找Vcvars() {
 
 export function 找运行时头() {
   const 候选 = [];
+  /* 优先使用模块目录的源文件；发行副本仅在无源码时使用。 */
   try {
     const here = path.dirname(fileURLToPath(import.meta.url));
     候选.push(path.join(here, 'zy_rt.h'));
   } catch (e) {}
-  候选.push(path.join(path.dirname(process.execPath), 'zy_rt.h'));
   候选.push(path.join(process.cwd(), 'src', 'build', 'native', 'zy_rt.h'));
+  候选.push(path.join(path.dirname(process.execPath), 'zy_rt.h'));
   for (const c of 候选) {
     try { if (fs.existsSync(c)) return c; } catch (e) {}
   }
@@ -77,6 +78,8 @@ export function 编译原生(程序对象, 输出文件, 选项) {
       break;
     } catch { /* 试下一个 */ }
   }
+  /* 工作目录必须是绝对路径：bat 以该目录为 cwd 执行，若再拼相对目录会重复叠加。 */
+  工作 = path.resolve(工作);
   fs.mkdirSync(工作, { recursive: true });
 
   const 头文件 = 找运行时头();
@@ -95,7 +98,7 @@ export function 编译原生(程序对象, 输出文件, 选项) {
     const 命令行 = [
       '@echo off',
       'call "' + vcvars + '" >nul 2>&1',
-      'cl /nologo /utf-8 /std:c17 /MT /O2 /W3 /I"' + path.dirname(头文件) + '" /Fo:"' + path.join(工作, 'zy_gen.obj') + '" /Fe:"' + 中间exe + '" "' + c文件 + '" >"' + log + '" 2>&1',
+      'cl /nologo /utf-8 /std:c17 /MT /O2 /W3 /I"' + path.dirname(头文件) + '" /Fo:"' + path.join(工作, 'zy_gen.obj') + '" /Fe:"' + 中间exe + '" "' + c文件 + '" /link Advapi32.lib Shell32.lib >"' + log + '" 2>&1',
       'echo CL_EXIT:%ERRORLEVEL% >>"' + log + '"',
     ].join(String.fromCharCode(13, 10));
     fs.writeFileSync(bat, 命令行, 'latin1');  /* bat 用 ASCII 兼容编码写，避免 cmd 误解 */
@@ -109,14 +112,17 @@ export function 编译原生(程序对象, 输出文件, 选项) {
     try { fs.rmSync(子目录, { recursive: true, force: true }); } catch { /* 忽略 */ }
 
     const 日志 = fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '';
+
+    if (!fs.existsSync(中间exe)) {
+      /* 失败时保留中间产物与日志，便于定位 MSVC 错误 */
+      return { ok: false, 错误: '编译失败：' + 日志.slice(-2000), 源码: 源码, 工作目录: 工作, 中间产物: 中间exe };
+    }
+
+    /* 成功才清理构建中间产物 */
     try { fs.rmSync(c文件, { force: true }); } catch (e) {}
     try { fs.rmSync(bat, { force: true }); } catch (e) {}
     try { fs.rmSync(log, { force: true }); } catch (e) {}
     try { fs.rmSync(path.join(工作, 'zy_gen.obj'), { force: true }); } catch (e) {}
-
-    if (!fs.existsSync(中间exe)) {
-      return { ok: false, 错误: '编译失败：' + 日志.slice(-1200), 源码: 源码 };
-    }
 
     /* 挪到最终路径（用 Node 的 rename，正确处理 Unicode 路径） */
     try {

@@ -100,10 +100,10 @@ static char *读包(const WCHAR *exe, DWORD *outLen)
         {
             long i2;
             long 下界 = (long)搜索下限;
-            for (i2 = (long)有效末尾 - IDX_SIZE; i2 > 下界; i2--) {
+            for (i2 = (long)有效末尾 - 8; i2 > 下界; i2--) {
                 if (memcmp(全buf + i2, PKG_END, 8) == 0) {
                     long 起 = i2 - 16;
-                    if (起 >= 0 && memcmp(全buf + 起, PKG_MAGIC, 8) == 0) { 索引尾 = i2 + 8; break; }
+                    if (起 >= 0 && memcmp(全buf + 起, PKG_MAGIC, 8) == 0) { 索引尾 = (long)(i2 + 8); break; }
                 }
             }
         }
@@ -337,7 +337,8 @@ int wmain(int argc, WCHAR **argv)
             ZeroMemory(&siw, sizeof(siw));
             siw.cb = sizeof(siw);
 
-            if (!CreateProcessW(NULL, wcmd, NULL, NULL, TRUE, 0, NULL, NULL, &siw, &pi)) {
+            /* 不继承测试/调用方的管道句柄；否则子进程结束后管道仍被占用，调用方会超时 */
+            if (!CreateProcessW(NULL, wcmd, NULL, NULL, FALSE, 0, NULL, NULL, &siw, &pi)) {
                 dbgN("CreateProcess-fail-err", (long)GetLastError());
                 DeleteFileW(tmpFile);
                 显示错误(L"启动 中语.exe 失败。");

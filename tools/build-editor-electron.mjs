@@ -9,8 +9,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+/* Harness/IDE 可能设置 ELECTRON_RUN_AS_NODE=1；它会令 Electron 静默退化为 Node。 */
+delete process.env.ELECTRON_RUN_AS_NODE;
 const uiDir = path.join(root, 'editor', 'ui');
-const dist = path.join(root, 'dist');
+const dist = process.env.ZY_ELECTRON_OUT ? path.resolve(process.env.ZY_ELECTRON_OUT) : path.join(root, 'dist');
 const packagerPath = path.join(root, 'tmp', 'packager', 'node_modules', '@electron', 'packager', 'dist', 'index.js');
 const electronPkg = path.join(root, 'tmp', 'electron', 'node_modules', 'electron', 'package.json');
 
@@ -25,7 +27,8 @@ if (!fs.existsSync(electronPkg)) {
 }
 
 /* 1) 重新生成 langdef.json */
-spawnSync(process.execPath, [path.join(root, 'tools', 'gen-editor-ui.mjs')], { cwd: root, stdio: 'inherit' });
+const 生成定义 = spawnSync(process.execPath, [path.join(root, 'tools', 'gen-editor-ui.mjs')], { cwd: root, stdio: 'inherit' });
+if (生成定义.status !== 0) process.exit(生成定义.status ?? 1);
 
 const electronVer = JSON.parse(fs.readFileSync(electronPkg, 'utf8')).version;
 console.log('Electron 版本：' + electronVer);
@@ -38,7 +41,8 @@ const 结果 = await packager({
   out: dist,
   name: '中语编辑器',
   electronVersion: electronVer,
-  icon: path.join(root, 'assets', 'zy.ico'),
+  /* 保留 Chromium 原始资源；图标与版本放在独立的 C 启动器中。 */
+  executableName: 'zy-editor-core',
   platform: 'win32',
   arch: 'x64',
   overwrite: true,
@@ -81,26 +85,19 @@ for (const p of 结果) {
  * 原因：Chromium 沙箱在受限环境无法初始化，会在主进程脚本之前崩溃，
  * 必须在进程创建时带 --no-sandbox。JS 侧无法干预，故用一个 C 启动器代劳。 */
 for (const p of 结果) {
-  const 公开名 = path.join(p, '中语编辑器.exe');
   const 核心名 = path.join(p, 'zy-editor-core.exe');
+  const 启动器名 = path.join(p, '中语编辑器.exe');
+  const 原始核心 = path.join(root, 'tmp', 'electron', 'node_modules', 'electron', 'dist', 'electron.exe');
   const 启动器源 = path.join(root, 'tmp', 'zy-editor-launcher.exe');
-  if (fs.existsSync(公开名) && fs.existsSync(启动器源)) {
-    try {
-      fs.rmSync(核心名, { force: true });
-      fs.renameSync(公开名, 核心名);
-      fs.copyFileSync(启动器源, 公开名);
-      console.log('  + 启动器 → 中语编辑器.exe（核心：zy-editor-core.exe）');
-    } catch (e) {
-      console.log('  启动器组装失败：' + String(e && e.message || e));
-    }
+  if (!fs.existsSync(原始核心) || !fs.existsSync(启动器源)) {
+    throw new Error('缺少 Electron 原始核心或编辑器启动器');
   }
+  /* packager 可能改写 PE 资源；恢复原始核心，避免 Chromium 启动崩溃。 */
+  fs.copyFileSync(原始核心, 核心名);
+  fs.copyFileSync(启动器源, 启动器名);
+  console.log('  + 原始 Electron 核心 + 中语编辑器启动器');
 }
-/* 4.5) 设置图标（rcedit）；必须在签名之前 */
-const 图标脚本 = path.join(root, 'tools', 'set-icons.mjs');
-if (fs.existsSync(path.join(root, 'assets', 'zy.ico')) && fs.existsSync(图标脚本)) {
-  console.log('');
-  spawnSync(process.execPath, [图标脚本], { cwd: root, stdio: 'inherit' });
-}
+/* 4.5) 保留 Electron 核心原始资源；独立启动器负责图标与版本。 */
 
 /* 5) 自动签名（若证书存在） */
 const 证书 = path.join(root, 'tools', 'certs', 'zy-codesign.pfx');

@@ -155,6 +155,66 @@
       "kind": "Keyword",
       "detail": "关键字",
       "insertText": "自我"
+    },
+    {
+      "label": "除非",
+      "kind": "Keyword",
+      "detail": "关键字",
+      "insertText": "除非 "
+    },
+    {
+      "label": "对于",
+      "kind": "Keyword",
+      "detail": "关键字",
+      "insertText": "对于 "
+    },
+    {
+      "label": "至",
+      "kind": "Keyword",
+      "detail": "关键字",
+      "insertText": "至 "
+    },
+    {
+      "label": "步长",
+      "kind": "Keyword",
+      "detail": "关键字",
+      "insertText": "步长 "
+    },
+    {
+      "label": "重复",
+      "kind": "Keyword",
+      "detail": "关键字",
+      "insertText": "重复 "
+    },
+    {
+      "label": "直到",
+      "kind": "Keyword",
+      "detail": "关键字",
+      "insertText": "直到 "
+    },
+    {
+      "label": "选择",
+      "kind": "Keyword",
+      "detail": "关键字",
+      "insertText": "选择 "
+    },
+    {
+      "label": "情况",
+      "kind": "Keyword",
+      "detail": "关键字",
+      "insertText": "情况 "
+    },
+    {
+      "label": "默认",
+      "kind": "Keyword",
+      "detail": "关键字",
+      "insertText": "默认 "
+    },
+    {
+      "label": "断言",
+      "kind": "Keyword",
+      "detail": "关键字",
+      "insertText": "断言 "
     }
   ],
   "builtins": [
@@ -241,6 +301,566 @@
       "detail": "写入文本(路径, 内容) → 空",
       "documentation": "覆写文件（UTF-8），失败抛输入输出错误。",
       "insertText": "写入文本(${1:路径}, ${2:内容})"
+    },
+    {
+      "label": "分割",
+      "kind": "Function",
+      "detail": "分割(文本, 分隔符) → 列表",
+      "documentation": "按分隔符切分文本，返回列表。分隔符为空串时按字符拆分。",
+      "insertText": "分割(${1:文本}, ${2:分隔符})"
+    },
+    {
+      "label": "连接",
+      "kind": "Function",
+      "detail": "连接(列表, 分隔符?) → 文本",
+      "documentation": "把列表元素用分隔符连成文本，默认空串。",
+      "insertText": "连接(${1:列表}, ${2:分隔符})"
+    },
+    {
+      "label": "替换",
+      "kind": "Function",
+      "detail": "替换(文本, 旧, 新) → 文本",
+      "documentation": "把文本中所有「旧」替换为「新」。",
+      "insertText": "替换(${1:文本}, ${2:旧}, ${3:新})"
+    },
+    {
+      "label": "包含",
+      "kind": "Function",
+      "detail": "包含(文本, 子串) → 布尔",
+      "documentation": "文本是否包含子串。",
+      "insertText": "包含(${1:文本}, ${2:子串})"
+    },
+    {
+      "label": "开头是",
+      "kind": "Function",
+      "detail": "开头是(文本, 前缀) → 布尔",
+      "documentation": "文本是否以前缀开头。",
+      "insertText": "开头是(${1:文本}, ${2:前缀})"
+    },
+    {
+      "label": "结尾是",
+      "kind": "Function",
+      "detail": "结尾是(文本, 后缀) → 布尔",
+      "documentation": "文本是否以后缀结尾。",
+      "insertText": "结尾是(${1:文本}, ${2:后缀})"
+    },
+    {
+      "label": "转大写",
+      "kind": "Function",
+      "detail": "转大写(文本) → 文本",
+      "documentation": "英文字母转大写。",
+      "insertText": "转大写(${1:文本})"
+    },
+    {
+      "label": "转小写",
+      "kind": "Function",
+      "detail": "转小写(文本) → 文本",
+      "documentation": "英文字母转小写。",
+      "insertText": "转小写(${1:文本})"
+    },
+    {
+      "label": "去空白",
+      "kind": "Function",
+      "detail": "去空白(文本) → 文本",
+      "documentation": "去掉首尾空白字符。",
+      "insertText": "去空白(${1:文本})"
+    },
+    {
+      "label": "子文本",
+      "kind": "Function",
+      "detail": "子文本(文本, 起点, 终点?) → 文本",
+      "documentation": "截取子串（左闭右开），省略终点则到末尾。",
+      "insertText": "子文本(${1:文本}, ${2:起点}, ${3:终点})"
+    },
+    {
+      "label": "查找",
+      "kind": "Function",
+      "detail": "查找(文本, 子串, 起点?) → 整数",
+      "documentation": "返回子串首次出现的位置，找不到返回 -1。",
+      "insertText": "查找(${1:文本}, ${2:子串}, ${3:起点})"
+    },
+    {
+      "label": "重复文本",
+      "kind": "Function",
+      "detail": "重复文本(文本, 次数) → 文本",
+      "documentation": "把文本重复指定次数。",
+      "insertText": "重复文本(${1:文本}, ${2:次数})"
+    },
+    {
+      "label": "填充",
+      "kind": "Function",
+      "detail": "填充(文本, 长度, 填充符?) → 文本",
+      "documentation": "在左侧填充到指定长度，默认空格。",
+      "insertText": "填充(${1:文本}, ${2:长度}, ${3:填充符})"
+    },
+    {
+      "label": "字符",
+      "kind": "Function",
+      "detail": "字符(码点) → 文本",
+      "documentation": "把 Unicode 码点转为字符。",
+      "insertText": "字符(${1:码点})"
+    },
+    {
+      "label": "码点",
+      "kind": "Function",
+      "detail": "码点(字符) → 整数",
+      "documentation": "返回字符的 Unicode 码点。",
+      "insertText": "码点(${1:字符})"
+    },
+    {
+      "label": "追加",
+      "kind": "Function",
+      "detail": "追加(列表, ...值) → 列表",
+      "documentation": "向列表末尾追加元素（原地修改并返回该列表）。",
+      "insertText": "追加(${1:列表}, ${2:值})"
+    },
+    {
+      "label": "插入",
+      "kind": "Function",
+      "detail": "插入(列表, 位置, 值) → 列表",
+      "documentation": "在指定位置插入元素（原地修改并返回该列表）。",
+      "insertText": "插入(${1:列表}, ${2:位置}, ${3:值})"
+    },
+    {
+      "label": "移除",
+      "kind": "Function",
+      "detail": "移除(列表, 位置) → 任意",
+      "documentation": "移除指定位置的元素并返回它。",
+      "insertText": "移除(${1:列表}, ${2:位置})"
+    },
+    {
+      "label": "排序",
+      "kind": "Function",
+      "detail": "排序(列表, 降序?) → 列表",
+      "documentation": "原地排序（数字或文本），传「真」为降序。",
+      "insertText": "排序(${1:列表}, ${2:降序})"
+    },
+    {
+      "label": "反转",
+      "kind": "Function",
+      "detail": "反转(列表) → 列表",
+      "documentation": "原地反转列表。",
+      "insertText": "反转(${1:列表})"
+    },
+    {
+      "label": "切片",
+      "kind": "Function",
+      "detail": "切片(列表, 起点?, 终点?) → 列表",
+      "documentation": "截取子列表（左闭右开），返回新列表。",
+      "insertText": "切片(${1:列表}, ${2:起点}, ${3:终点})"
+    },
+    {
+      "label": "索引",
+      "kind": "Function",
+      "detail": "索引(列表, 值) → 整数",
+      "documentation": "返回值首次出现的位置，找不到返回 -1。",
+      "insertText": "索引(${1:列表}, ${2:值})"
+    },
+    {
+      "label": "含有",
+      "kind": "Function",
+      "detail": "含有(列表, 值) → 布尔",
+      "documentation": "列表是否含有该值（深度相等）。",
+      "insertText": "含有(${1:列表}, ${2:值})"
+    },
+    {
+      "label": "键",
+      "kind": "Function",
+      "detail": "键(字典) → 列表",
+      "documentation": "返回字典的全部键（插入顺序）。",
+      "insertText": "键(${1:字典})"
+    },
+    {
+      "label": "值",
+      "kind": "Function",
+      "detail": "值(字典) → 列表",
+      "documentation": "返回字典的全部值（插入顺序）。",
+      "insertText": "值(${1:字典})"
+    },
+    {
+      "label": "有键",
+      "kind": "Function",
+      "detail": "有键(字典, 键) → 布尔",
+      "documentation": "字典是否含有该键。",
+      "insertText": "有键(${1:字典}, ${2:键})"
+    },
+    {
+      "label": "删除键",
+      "kind": "Function",
+      "detail": "删除键(字典, 键) → 布尔",
+      "documentation": "删除键，返回是否删除了。",
+      "insertText": "删除键(${1:字典}, ${2:键})"
+    },
+    {
+      "label": "平方根",
+      "kind": "Function",
+      "detail": "平方根(数值) → 数值",
+      "documentation": "平方根。负数抛数值错误。",
+      "insertText": "平方根(${1:数值})"
+    },
+    {
+      "label": "次方",
+      "kind": "Function",
+      "detail": "次方(底, 指数) → 数值",
+      "documentation": "底数的指数次幂。",
+      "insertText": "次方(${1:底}, ${2:指数})"
+    },
+    {
+      "label": "取整",
+      "kind": "Function",
+      "detail": "取整(数值) → 整数",
+      "documentation": "四舍五入取整。",
+      "insertText": "取整(${1:数值})"
+    },
+    {
+      "label": "向下取整",
+      "kind": "Function",
+      "detail": "向下取整(数值) → 整数",
+      "documentation": "向下取整（地板）。",
+      "insertText": "向下取整(${1:数值})"
+    },
+    {
+      "label": "向上取整",
+      "kind": "Function",
+      "detail": "向上取整(数值) → 整数",
+      "documentation": "向上取整（天花板）。",
+      "insertText": "向上取整(${1:数值})"
+    },
+    {
+      "label": "随机数",
+      "kind": "Function",
+      "detail": "随机数() → 小数",
+      "documentation": "返回 [0, 1) 的随机小数。",
+      "insertText": "随机数()"
+    },
+    {
+      "label": "随机整数",
+      "kind": "Function",
+      "detail": "随机整数(起, 止) → 整数",
+      "documentation": "返回 [起, 止] 的随机整数（含两端）。",
+      "insertText": "随机整数(${1:起}, ${2:止})"
+    },
+    {
+      "label": "圆周率",
+      "kind": "Function",
+      "detail": "圆周率() → 小数",
+      "documentation": "返回圆周率 π。",
+      "insertText": "圆周率()"
+    },
+    {
+      "label": "对数",
+      "kind": "Function",
+      "detail": "对数(数值, 底?) → 数值",
+      "documentation": "自然对数（可指定底）。",
+      "insertText": "对数(${1:数值}, ${2:底})"
+    },
+    {
+      "label": "断言",
+      "kind": "Function",
+      "detail": "断言(条件, 消息?) → 空",
+      "documentation": "条件为假时抛出异常。",
+      "insertText": "断言(${1:条件}, ${2:消息})"
+    },
+    {
+      "label": "克隆",
+      "kind": "Function",
+      "detail": "克隆(值) → 任意",
+      "documentation": "深拷贝列表/字典，其他类型原样返回。",
+      "insertText": "克隆(${1:值})"
+    },
+    {
+      "label": "取模",
+      "kind": "Function",
+      "detail": "取模(数值, 模) → 整数",
+      "documentation": "取模（结果符号跟随模，总为非负）。",
+      "insertText": "取模(${1:数值}, ${2:模})"
+    },
+    {
+      "label": "环境变量",
+      "kind": "Function",
+      "detail": "环境变量(名称) → 文本",
+      "documentation": "读取环境变量；不存在返回空。",
+      "insertText": "环境变量(${1:名称})"
+    },
+    {
+      "label": "设置环境变量",
+      "kind": "Function",
+      "detail": "设置环境变量(名称, 值) → 布尔",
+      "documentation": "设置进程环境变量。",
+      "insertText": "设置环境变量(${1:名称}, ${2:值})"
+    },
+    {
+      "label": "删除环境变量",
+      "kind": "Function",
+      "detail": "删除环境变量(名称) → 布尔",
+      "documentation": "删除进程环境变量。",
+      "insertText": "删除环境变量(${1:名称})"
+    },
+    {
+      "label": "当前目录",
+      "kind": "Function",
+      "detail": "当前目录() → 文本",
+      "documentation": "返回当前工作目录。",
+      "insertText": "当前目录()"
+    },
+    {
+      "label": "设置当前目录",
+      "kind": "Function",
+      "detail": "设置当前目录(路径) → 布尔",
+      "documentation": "切换当前工作目录。",
+      "insertText": "设置当前目录(${1:路径})"
+    },
+    {
+      "label": "文件存在",
+      "kind": "Function",
+      "detail": "文件存在(路径) → 布尔",
+      "documentation": "判断路径是否为已存在的文件。",
+      "insertText": "文件存在(${1:路径})"
+    },
+    {
+      "label": "目录存在",
+      "kind": "Function",
+      "detail": "目录存在(路径) → 布尔",
+      "documentation": "判断路径是否为已存在的目录。",
+      "insertText": "目录存在(${1:路径})"
+    },
+    {
+      "label": "文件大小",
+      "kind": "Function",
+      "detail": "文件大小(路径) → 整数",
+      "documentation": "返回文件字节数；失败返回 -1。",
+      "insertText": "文件大小(${1:路径})"
+    },
+    {
+      "label": "创建目录",
+      "kind": "Function",
+      "detail": "创建目录(路径) → 布尔",
+      "documentation": "递归创建目录。",
+      "insertText": "创建目录(${1:路径})"
+    },
+    {
+      "label": "删除文件",
+      "kind": "Function",
+      "detail": "删除文件(路径) → 布尔",
+      "documentation": "删除文件。",
+      "insertText": "删除文件(${1:路径})"
+    },
+    {
+      "label": "删除目录",
+      "kind": "Function",
+      "detail": "删除目录(路径) → 布尔",
+      "documentation": "删除空目录。",
+      "insertText": "删除目录(${1:路径})"
+    },
+    {
+      "label": "复制文件",
+      "kind": "Function",
+      "detail": "复制文件(源, 目标, 覆盖?) → 布尔",
+      "documentation": "复制文件，可选覆盖目标。",
+      "insertText": "复制文件(${1:源}, ${2:目标}, ${3:覆盖})"
+    },
+    {
+      "label": "移动文件",
+      "kind": "Function",
+      "detail": "移动文件(源, 目标, 覆盖?) → 布尔",
+      "documentation": "移动文件，可选覆盖目标。",
+      "insertText": "移动文件(${1:源}, ${2:目标}, ${3:覆盖})"
+    },
+    {
+      "label": "目录列表",
+      "kind": "Function",
+      "detail": "目录列表(路径) → 列表",
+      "documentation": "返回目录项字典列表（名称/路径/是否目录/大小/修改时间）。",
+      "insertText": "目录列表(${1:路径})"
+    },
+    {
+      "label": "绝对路径",
+      "kind": "Function",
+      "detail": "绝对路径(路径) → 文本",
+      "documentation": "转为绝对路径。",
+      "insertText": "绝对路径(${1:路径})"
+    },
+    {
+      "label": "路径连接",
+      "kind": "Function",
+      "detail": "路径连接(...片段) → 文本",
+      "documentation": "连接多个路径片段。",
+      "insertText": "路径连接(${1:片段})"
+    },
+    {
+      "label": "临时目录",
+      "kind": "Function",
+      "detail": "临时目录() → 文本",
+      "documentation": "返回系统临时目录。",
+      "insertText": "临时目录()"
+    },
+    {
+      "label": "当前进程号",
+      "kind": "Function",
+      "detail": "当前进程号() → 整数",
+      "documentation": "返回当前进程 ID。",
+      "insertText": "当前进程号()"
+    },
+    {
+      "label": "可执行文件路径",
+      "kind": "Function",
+      "detail": "可执行文件路径() → 文本",
+      "documentation": "返回当前可执行文件路径。",
+      "insertText": "可执行文件路径()"
+    },
+    {
+      "label": "命令行参数",
+      "kind": "Function",
+      "detail": "命令行参数() → 列表",
+      "documentation": "返回命令行参数列表。",
+      "insertText": "命令行参数()"
+    },
+    {
+      "label": "启动进程",
+      "kind": "Function",
+      "detail": "启动进程(程序, 参数?, 工作目录?) → 整数",
+      "documentation": "异步启动进程，返回进程号；失败 -1。",
+      "insertText": "启动进程(${1:程序}, ${2:参数}, ${3:工作目录})"
+    },
+    {
+      "label": "运行进程",
+      "kind": "Function",
+      "detail": "运行进程(程序, 参数?, 工作目录?, 等待毫秒?) → 字典",
+      "documentation": "运行进程并返回进程号/退出码/是否超时。",
+      "insertText": "运行进程(${1:程序}, ${2:参数}, ${3:工作目录}, ${4:等待毫秒})"
+    },
+    {
+      "label": "结束进程",
+      "kind": "Function",
+      "detail": "结束进程(进程号, 退出码?) → 布尔",
+      "documentation": "强制结束进程。",
+      "insertText": "结束进程(${1:进程号}, ${2:退出码})"
+    },
+    {
+      "label": "进程存在",
+      "kind": "Function",
+      "detail": "进程存在(进程号) → 布尔",
+      "documentation": "判断进程是否存在。",
+      "insertText": "进程存在(${1:进程号})"
+    },
+    {
+      "label": "睡眠",
+      "kind": "Function",
+      "detail": "睡眠(毫秒) → 空",
+      "documentation": "暂停当前线程指定毫秒。",
+      "insertText": "睡眠(${1:毫秒})"
+    },
+    {
+      "label": "电脑名",
+      "kind": "Function",
+      "detail": "电脑名() → 文本",
+      "documentation": "返回计算机名。",
+      "insertText": "电脑名()"
+    },
+    {
+      "label": "用户名",
+      "kind": "Function",
+      "detail": "用户名() → 文本",
+      "documentation": "返回当前用户名。",
+      "insertText": "用户名()"
+    },
+    {
+      "label": "系统目录",
+      "kind": "Function",
+      "detail": "系统目录() → 文本",
+      "documentation": "返回 Windows 系统目录。",
+      "insertText": "系统目录()"
+    },
+    {
+      "label": "Windows目录",
+      "kind": "Function",
+      "detail": "Windows目录() → 文本",
+      "documentation": "返回 Windows 安装目录。",
+      "insertText": "Windows目录()"
+    },
+    {
+      "label": "系统信息",
+      "kind": "Function",
+      "detail": "系统信息() → 字典",
+      "documentation": "返回系统版本、构建号、处理器数、架构、电脑名与用户名。",
+      "insertText": "系统信息()"
+    },
+    {
+      "label": "内存信息",
+      "kind": "Function",
+      "detail": "内存信息() → 字典",
+      "documentation": "返回物理/虚拟内存总量与可用量（字节）。",
+      "insertText": "内存信息()"
+    },
+    {
+      "label": "磁盘空间",
+      "kind": "Function",
+      "detail": "磁盘空间(路径) → 字典",
+      "documentation": "返回指定磁盘的总字节、可用字节与剩余字节。",
+      "insertText": "磁盘空间(${1:路径})"
+    },
+    {
+      "label": "系统时间",
+      "kind": "Function",
+      "detail": "系统时间() → 字典",
+      "documentation": "返回本地时间（年/月/日/时/分/秒/毫秒/星期）。",
+      "insertText": "系统时间()"
+    },
+    {
+      "label": "注册表读取",
+      "kind": "Function",
+      "detail": "注册表读取(根键, 路径, 值名) → 任意",
+      "documentation": "读取 Windows 注册表值。",
+      "insertText": "注册表读取(${1:根键}, ${2:路径}, ${3:值名})"
+    },
+    {
+      "label": "注册表写入",
+      "kind": "Function",
+      "detail": "注册表写入(根键, 路径, 值名, 值) → 布尔",
+      "documentation": "写入文本或整数注册表值。",
+      "insertText": "注册表写入(${1:根键}, ${2:路径}, ${3:值名}, ${4:值})"
+    },
+    {
+      "label": "注册表删除值",
+      "kind": "Function",
+      "detail": "注册表删除值(根键, 路径, 值名) → 布尔",
+      "documentation": "删除注册表值。",
+      "insertText": "注册表删除值(${1:根键}, ${2:路径}, ${3:值名})"
+    },
+    {
+      "label": "注册表删除键",
+      "kind": "Function",
+      "detail": "注册表删除键(根键, 路径) → 布尔",
+      "documentation": "删除注册表键。",
+      "insertText": "注册表删除键(${1:根键}, ${2:路径})"
+    },
+    {
+      "label": "注册表键列表",
+      "kind": "Function",
+      "detail": "注册表键列表(根键, 路径) → 列表",
+      "documentation": "列出注册表子键。",
+      "insertText": "注册表键列表(${1:根键}, ${2:路径})"
+    },
+    {
+      "label": "注册表值列表",
+      "kind": "Function",
+      "detail": "注册表值列表(根键, 路径) → 字典",
+      "documentation": "列出注册表值。",
+      "insertText": "注册表值列表(${1:根键}, ${2:路径})"
+    },
+    {
+      "label": "系统错误码",
+      "kind": "Function",
+      "detail": "系统错误码() → 整数",
+      "documentation": "返回最近一次系统错误码。",
+      "insertText": "系统错误码()"
+    },
+    {
+      "label": "系统错误信息",
+      "kind": "Function",
+      "detail": "系统错误信息(错误码?) → 文本",
+      "documentation": "返回错误码对应的系统说明。",
+      "insertText": "系统错误信息(${1:错误码})"
     }
   ]
 }

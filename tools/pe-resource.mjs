@@ -224,7 +224,7 @@ export function 替换资源(pe路径, res路径, 输出路径) {
   }
 
   const 项 = 节表末尾;
-  out.write(".zyrsrc\0", 项, "latin1");
+  out.write(".rsrc\0\0\0", 项, "latin1");
   out.writeUInt32LE(节数据.length, 项 + 8);
   out.writeUInt32LE(新RVA, 项 + 12);
   out.writeUInt32LE(对齐大小, 项 + 16);

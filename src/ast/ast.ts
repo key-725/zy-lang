@@ -26,8 +26,9 @@ export type 表达式 =
   | { kind: '调用'; callee: 表达式; args: 表达式[]; line: number; col: number }
   | { kind: '索引'; obj: 表达式; index: 表达式; line: number; col: number }
   | { kind: '属性'; obj: 表达式; name: string; line: number; col: number }
-  | { kind: '一元'; op: '取负' | '非'; operand: 表达式; line: number; col: number }
-  | { kind: '二元'; op: string; left: 表达式; right: 表达式; line: number; col: number };
+  | { kind: '一元'; op: '取负' | '非' | '位非'; operand: 表达式; line: number; col: number }
+  | { kind: '二元'; op: string; left: 表达式; right: 表达式; line: number; col: number }
+  | { kind: '三元'; cond: 表达式; then: 表达式; else: 表达式; line: number; col: number };
 
 export type 语句 =
   | { kind: '表达式语句'; expr: 表达式; line: number; col: number }
@@ -45,7 +46,14 @@ export type 语句 =
   | { kind: '抛出'; value: 表达式; line: number; col: number }
   | { kind: '尝试'; body: 语句[]; handlers: { name: string; body: 语句[] }[]; finallyBody: 语句[] | null; line: number; col: number }
   | { kind: '导入语句'; path: string; alias: string | null; line: number; col: number }
-  | { kind: '类定义'; name: string; body: 语句[]; line: number; col: number };
+  | { kind: '类定义'; name: string; body: 语句[]; line: number; col: number }
+  // ---------- 0.2 新增 ----------
+  | { kind: '复合赋值'; name: string; op: string; value: 表达式; line: number; col: number }
+  | { kind: '自增自减'; name: string; delta: 1 | -1; line: number; col: number }
+  | { kind: '对于'; init: 语句 | null; cond: 表达式 | null; update: 语句 | null; body: 语句[]; line: number; col: number }
+  | { kind: '重复'; body: 语句[]; until: 表达式; line: number; col: number }
+  | { kind: '选择'; value: 表达式; cases: { value: 表达式; body: 语句[] }[]; defaultBody: 语句[] | null; line: number; col: number }
+  | { kind: '断言'; cond: 表达式; message: 表达式 | null; line: number; col: number };
 
 export interface 程序 {
   statements: 语句[];

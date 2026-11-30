@@ -65,3 +65,11 @@ if (!fs.existsSync(out) || !/CL_EXIT:0/.test(日志)) {
 try { fs.rmSync(最终名, { force: true }); } catch {}
 fs.renameSync(out, 最终名);
 console.log('✔ dist/中语启动器.exe 构建完成（' + fs.statSync(最终名).size + ' 字节）');
+
+/* 签名（须在图标设置之后：签名会改写文件） */
+const 签名脚本 = path.join(root, 'tools', 'sign-one.mjs');
+if (fs.existsSync(path.join(root, 'tools', 'certs', 'zy-codesign.pfx')) && fs.existsSync(签名脚本)) {
+  console.log('');
+  console.log('=== 代码签名 ===');
+  spawnSync(process.execPath, [签名脚本, 最终名], { cwd: root, stdio: 'inherit', timeout: 600000 });
+}

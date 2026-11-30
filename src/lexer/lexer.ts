@@ -3,12 +3,13 @@
  * 特性：全角标点归一化（字符串/注释内容豁免）、中文标识符（Unicode ID_Start/Continue）、
  *       运算符符号+中文别名、字符串插值拆分、Python 式缩进 token、全中文错误。
  */
-import { KEYWORDS, OPERATORS, PUNCTUATION, TRUE_KW, FALSE_KW, NULL_KW } from '../langdef/tokens.ts';
+import { KEYWORDS, OPERATORS, PUNCTUATION, TRUE_KW, FALSE_KW, NULL_KW, COMPOUND_ASSIGN, INCDEC } from '../langdef/tokens.ts';
 import { 中语错误 } from '../errors.ts';
 
 export type TokenKind =
   | '标识符' | '整数' | '小数' | '文本' | '插值文本'
   | '关键字' | '运算符' | '赋值等号' | '标点'
+  | '复合赋值' | '自增自减' | '问号'
   | '换行' | '缩进' | '反缩进' | '文档注释' | '文件结束';
 
 export interface Token {
@@ -35,7 +36,10 @@ const DIGIT = /[0-9]/;
 
 const KW_SET = new Set<string>(KEYWORDS);
 /** 中文运算符别名词表：词法层整词匹配（最长标识符整体判定） */
-const CN_OP_WORDS = new Set<string>(Object.values(OPERATORS)); // 加 减 乘 除 取余 等于 不等于 小于 大于 小于等于 大于等于 且 或 非
+const CN_OP_WORDS = new Set<string>(Object.values(OPERATORS));
+/** 中文复合赋值与自增自减词表（整词匹配，优先于标识符） */
+const CN_COMPOUND_WORDS = new Set<string>(Object.keys(COMPOUND_ASSIGN).filter((k) => !/^[+\-*/%]=$/.test(k)));
+const CN_INCDEC_WORDS = new Set<string>(Object.keys(INCDEC).filter((k) => !/^(\+\+|--)$/.test(k)));
 
 interface 行时分片 {
   tokens: Token[];
@@ -260,9 +264,26 @@ class Lexer {
 
     // 运算符/标点/赋值等号
     const two = c + (this.next !== null ? 半角(this.next) : '');
-    if (two === '==' || two === '!=' || two === '<=' || two === '>=' || two === '&&' || two === '||') {
+    if (two in OPERATORS) {
       this.adv(); this.adv();
       this.push('运算符', OPERATORS[two], line, col);
+      return;
+    }
+    /* ---- 0.2：复合赋值、自增自减 ---- */
+    if (two === '+=' || two === '-=' || two === '*=' || two === '/=' || two === '%=') {
+      this.adv(); this.adv();
+      this.push('复合赋值', COMPOUND_ASSIGN[two], line, col);
+      return;
+    }
+    if (two === '++' || two === '--') {
+      this.adv(); this.adv();
+      this.push('自增自减', INCDEC[two], line, col);
+      return;
+    }
+    /* ---- 0.2：三元问号 ---- */
+    if (c === '?') {
+      this.adv();
+      this.push('问号', '?', line, col);
       return;
     }
     if (c === '=') {
@@ -275,10 +296,9 @@ class Lexer {
       this.push('运算符', '非', line, col);
       return;
     }
-    const singleOps: Record<string, string> = { '+': '加', '-': '减', '*': '乘', '/': '除', '%': '取余', '<': '小于', '>': '大于' };
-    if (c in singleOps) {
+    if (c in OPERATORS) {
       this.adv();
-      this.push('运算符', singleOps[c], line, col);
+      this.push('运算符', OPERATORS[c], line, col);
       return;
     }
     if (PUNCTUATION.has(c)) {
@@ -312,6 +332,14 @@ class Lexer {
     while (this.ch !== null && ID_CONT.test(半角(this.ch))) { w += this.adv(); }
     if (KW_SET.has(w)) {
       this.push('关键字', w, line, col);
+      return;
+    }
+    if (CN_COMPOUND_WORDS.has(w)) {
+      this.push('复合赋值', COMPOUND_ASSIGN[w], line, col);
+      return;
+    }
+    if (CN_INCDEC_WORDS.has(w)) {
+      this.push('自增自减', INCDEC[w], line, col);
       return;
     }
     if (CN_OP_WORDS.has(w)) {
@@ -386,15 +414,15 @@ class Lexer {
         }
       }
       if (c === '"' || c === "'") {
-        // 插值内出现字符串字面量：整体跳过（其中的花括号不影响配平）
-        this.adv();
+        // 插值内字符串原样保留；仅配平时忽略其中的花括号。
         const q = c;
+        buf += this.adv();
         for (;;) {
           if (this.pos >= this.src.length || this.ch === '\n') break;
           const rc = 半角(this.ch!);
-          if (rc === q) { this.adv(); break; }
-          if (this.ch === '\\') { this.adv(); if (this.ch !== null) this.adv(); continue; }
-          this.adv();
+          buf += this.adv();
+          if (rc === q) break;
+          if (rc === '\\' && this.ch !== null) buf += this.adv();
         }
         continue;
       }

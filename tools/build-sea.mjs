@@ -87,3 +87,11 @@ fs.copyFileSync(待注入, 注入副本);
 ]);
 console.log('✔ dist/中语.exe 构建完成（' + fs.statSync(注入副本).size + ' 字节）');
 
+/* 签名（须在图标设置之后：签名会改写文件） */
+const 签名脚本 = path.join(root, 'tools', 'sign-one.mjs');
+if (fs.existsSync(path.join(root, 'tools', 'certs', 'zy-codesign.pfx')) && fs.existsSync(签名脚本)) {
+  console.log('');
+  console.log('=== 代码签名 ===');
+  spawnSync(process.execPath, [签名脚本, 注入副本], { cwd: root, stdio: 'inherit', timeout: 600000 });
+}
+

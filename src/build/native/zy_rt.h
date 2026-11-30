@@ -5,6 +5,7 @@
 #ifndef ZY_RT_H
 #define ZY_RT_H
 
+#define _CRT_SECURE_NO_WARNINGS
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <stdio.h>
@@ -172,6 +173,7 @@ static ZyVal zy_dict_val(ZyDict *d) { ZyVal v; v.t = ZY_DICT; v.as.dict = d; ret
 static int zy_is_num(ZyVal v) { return v.t == ZY_NUM || v.t == ZY_BOOL; }
 static double zy_as_num(ZyVal v) { return v.t == ZY_BOOL ? (v.as.b ? 1.0 : 0.0) : v.as.n; }
 static int zy_truthy(ZyVal v);
+static int zy_eq(ZyVal a, ZyVal b);
 
 /* ---------- 转文本 ---------- */
 
@@ -193,6 +195,8 @@ static void zy_buf_str(ZyBuf *b, const char *s) { zy_buf_add(b, s, strlen(s)); }
 
 static void zy_fmt_num(ZyBuf *b, double n) {
     char tmp[64];
+    if (isnan(n)) { zy_buf_str(b, "NaN"); return; }
+    if (isinf(n)) { zy_buf_str(b, n < 0 ? "-Infinity" : "Infinity"); return; }
     if (n == floor(n) && fabs(n) < 1e15) {
         snprintf(tmp, sizeof(tmp), "%.0f", n);
     } else {
@@ -308,6 +312,8 @@ static ZyVal zy_mod(ZyVal a, ZyVal b) {
     return zy_num(fmod(x, y));
 }
 static ZyVal zy_neg(ZyVal a) { return zy_num(-zy_need_num(a, "取负")); }
+static int zy_i32(ZyVal a) { return (int)zy_need_num(a, "位运算"); }
+static ZyVal zy_bitnot(ZyVal a) { return zy_num((double)(~zy_i32(a))); }
 static ZyVal zy_not(ZyVal a) { return zy_bool(!zy_truthy(a)); }
 
 static int zy_eq(ZyVal a, ZyVal b) {
@@ -361,6 +367,18 @@ static ZyVal zy_dict_of(int n, ZyVal *items) {
     return zy_dict_val(zy_dict_new());
 }
 
+/* 字典字面量：pairs 为 [k1,v1,k2,v2,...] 共 2n 项 */
+static ZyVal zy_dict_of_pairs(int n, ZyVal *pairs) {
+    ZyDict *d = zy_dict_new();
+    int i;
+    for (i = 0; i + 1 < n * 2; i += 2) {
+        char *key = zy_to_text(pairs[i]);
+        zy_dict_set(d, key, pairs[i + 1]);
+        free(key);
+    }
+    return zy_dict_val(d);
+}
+
 static void zy_throw(ZyVal v) {
     zy_thrown = v;
     if (zy_try_active) {
@@ -393,9 +411,52 @@ static ZyVal zy_print(int argc, ZyVal *argv) {
     return zy_null();
 }
 
+static int zy_utf8_count(const char *s) {
+    int n = 0;
+    while (s && *s) {
+        if ((((unsigned char)*s) & 0xC0) != 0x80) n++;
+        s++;
+    }
+    return n;
+}
+
+static size_t zy_utf8_offset(const char *s, int idx) {
+    size_t i = 0;
+    int n = 0;
+    if (idx <= 0) return 0;
+    while (s[i] && n < idx) {
+        i++;
+        while (s[i] && (((unsigned char)s[i]) & 0xC0) == 0x80) i++;
+        n++;
+    }
+    return i;
+}
+
+static int zy_utf8_index_at(const char *s, size_t off) {
+    int n = 0;
+    size_t i;
+    for (i = 0; i < off && s[i]; i++) {
+        if ((((unsigned char)s[i]) & 0xC0) != 0x80) n++;
+    }
+    return n;
+}
+
+static const char *zy_utf8_find(const char *s, const char *sub, int start, int *outIndex) {
+    int len = zy_utf8_count(s);
+    size_t off;
+    const char *hit;
+    if (start < 0) start = 0;
+    if (start > len) return NULL;
+    off = zy_utf8_offset(s, start);
+    hit = strstr(s + off, sub);
+    if (!hit) return NULL;
+    if (outIndex) *outIndex = zy_utf8_index_at(s, (size_t)(hit - s));
+    return hit;
+}
+
 static ZyVal zy_len(int argc, ZyVal *argv) {
     ZyVal v = argc > 0 ? argv[0] : zy_null();
-    if (v.t == ZY_STR) return zy_num((double)strlen(v.as.s));
+    if (v.t == ZY_STR) return zy_num((double)zy_utf8_count(v.as.s));
     if (v.t == ZY_LIST) return zy_num((double)v.as.list->count);
     if (v.t == ZY_DICT) return zy_num((double)v.as.dict->count);
     return zy_num(0);
@@ -468,6 +529,478 @@ static ZyVal zy_numof(int argc, ZyVal *argv) {
     return zy_num(0);
 }
 
+
+/* ================= 0.2 新增：文本内建 ================= */
+
+static ZyVal zy_split(int argc, ZyVal *argv) {
+    ZyList *l = zy_list_new();
+    const char *s = (argc > 0 && argv[0].t == ZY_STR) ? argv[0].as.s : "";
+    const char *sep = (argc > 1 && argv[1].t == ZY_STR) ? argv[1].as.s : "";
+    if (!sep || !*sep) {
+        const char *q;
+        for (q = s; *q; ) {
+            char tmp[2];
+            tmp[0] = *q; tmp[1] = 0;
+            zy_list_push(l, zy_str(tmp));
+            q++;
+        }
+        return zy_list_val(l);
+    }
+    {
+        const char *start = s;
+        const char *hit;
+        size_t seplen = strlen(sep);
+        while ((hit = strstr(start, sep)) != NULL) {
+            size_t n = (size_t)(hit - start);
+            char *part = (char *)zy_alloc(n + 1);
+            memcpy(part, start, n);
+            part[n] = 0;
+            zy_list_push(l, zy_str_own(part));
+            start = hit + seplen;
+        }
+        zy_list_push(l, zy_str(start));
+    }
+    return zy_list_val(l);
+}
+
+static ZyVal zy_join(int argc, ZyVal *argv) {
+    ZyBuf b;
+    int i;
+    const char *sep = (argc > 1 && argv[1].t == ZY_STR) ? argv[1].as.s : "";
+    zy_buf_init(&b);
+    if (argc > 0 && argv[0].t == ZY_LIST) {
+        ZyList *l = argv[0].as.list;
+        for (i = 0; i < l->count; i++) {
+            if (i) zy_buf_str(&b, sep);
+            zy_to_text_buf(&b, l->items[i]);
+        }
+    }
+    return zy_str_own(b.buf);
+}
+
+static ZyVal zy_replace(int argc, ZyVal *argv) {
+    const char *s = (argc > 0 && argv[0].t == ZY_STR) ? argv[0].as.s : "";
+    const char *old = (argc > 1 && argv[1].t == ZY_STR) ? argv[1].as.s : "";
+    const char *neu = (argc > 2 && argv[2].t == ZY_STR) ? argv[2].as.s : "";
+    ZyBuf b;
+    size_t oldlen;
+    zy_buf_init(&b);
+    if (!old || !*old) { zy_buf_str(&b, s); return zy_str_own(b.buf); }
+    oldlen = strlen(old);
+    {
+        const char *start = s;
+        const char *hit;
+        while ((hit = strstr(start, old)) != NULL) {
+            zy_buf_add(&b, start, (size_t)(hit - start));
+            zy_buf_str(&b, neu);
+            start = hit + oldlen;
+        }
+        zy_buf_str(&b, start);
+    }
+    return zy_str_own(b.buf);
+}
+
+static ZyVal zy_str_contains(int argc, ZyVal *argv) {
+    const char *s = (argc > 0 && argv[0].t == ZY_STR) ? argv[0].as.s : "";
+    const char *sub = (argc > 1 && argv[1].t == ZY_STR) ? argv[1].as.s : "";
+    return zy_bool(strstr(s, sub) != NULL);
+}
+
+static ZyVal zy_starts_with(int argc, ZyVal *argv) {
+    const char *s = (argc > 0 && argv[0].t == ZY_STR) ? argv[0].as.s : "";
+    const char *pre = (argc > 1 && argv[1].t == ZY_STR) ? argv[1].as.s : "";
+    return zy_bool(strncmp(s, pre, strlen(pre)) == 0);
+}
+
+static ZyVal zy_ends_with(int argc, ZyVal *argv) {
+    const char *s = (argc > 0 && argv[0].t == ZY_STR) ? argv[0].as.s : "";
+    const char *suf = (argc > 1 && argv[1].t == ZY_STR) ? argv[1].as.s : "";
+    size_t sl = strlen(s), fl = strlen(suf);
+    if (fl > sl) return zy_bool(0);
+    return zy_bool(strcmp(s + sl - fl, suf) == 0);
+}
+
+static ZyVal zy_upper(int argc, ZyVal *argv) {
+    const char *s = (argc > 0 && argv[0].t == ZY_STR) ? argv[0].as.s : "";
+    char *out = zy_strdup(s);
+    char *q;
+    for (q = out; *q; q++) { if (*q >= 'a' && *q <= 'z') *q = (char)(*q - 32); }
+    { ZyVal v; v.t = ZY_STR; v.as.s = out; return v; }
+}
+
+static ZyVal zy_lower(int argc, ZyVal *argv) {
+    const char *s = (argc > 0 && argv[0].t == ZY_STR) ? argv[0].as.s : "";
+    char *out = zy_strdup(s);
+    char *q;
+    for (q = out; *q; q++) { if (*q >= 'A' && *q <= 'Z') *q = (char)(*q + 32); }
+    { ZyVal v; v.t = ZY_STR; v.as.s = out; return v; }
+}
+
+static ZyVal zy_trim(int argc, ZyVal *argv) {
+    const char *s = (argc > 0 && argv[0].t == ZY_STR) ? argv[0].as.s : "";
+    const char *a = s;
+    const char *b = s + strlen(s);
+    while (a < b && (*a == ' ' || *a == '\t' || *a == '\r' || *a == '\n')) a++;
+    while (b > a && (b[-1] == ' ' || b[-1] == '\t' || b[-1] == '\r' || b[-1] == '\n')) b--;
+    {
+        size_t n = (size_t)(b - a);
+        char *out = (char *)zy_alloc(n + 1);
+        memcpy(out, a, n);
+        out[n] = 0;
+        { ZyVal v; v.t = ZY_STR; v.as.s = out; return v; }
+    }
+}
+
+static ZyVal zy_substr(int argc, ZyVal *argv) {
+    const char *s = (argc > 0 && argv[0].t == ZY_STR) ? argv[0].as.s : "";
+    int len = zy_utf8_count(s);
+    long a = (argc > 1) ? (long)zy_need_num(argv[1], "子文本") : 0;
+    long b = (argc > 2) ? (long)zy_need_num(argv[2], "子文本") : len;
+    size_t start, end;
+    char *out;
+    if (a < 0) a += len;
+    if (b < 0) b += len;
+    if (a < 0) a = 0;
+    if (b > len) b = len;
+    if (b < a) b = a;
+    start = zy_utf8_offset(s, (int)a);
+    end = zy_utf8_offset(s, (int)b);
+    out = (char *)zy_alloc(end - start + 1);
+    memcpy(out, s + start, end - start);
+    out[end - start] = 0;
+    { ZyVal v; v.t = ZY_STR; v.as.s = out; return v; }
+}
+
+static ZyVal zy_find(int argc, ZyVal *argv) {
+    const char *s = (argc > 0 && argv[0].t == ZY_STR) ? argv[0].as.s : "";
+    const char *sub = (argc > 1 && argv[1].t == ZY_STR) ? argv[1].as.s : "";
+    int start = (argc > 2) ? (int)zy_need_num(argv[2], "查找") : 0;
+    int idx = -1;
+    if (!zy_utf8_find(s, sub, start, &idx)) return zy_num(-1);
+    return zy_num((double)idx);
+}
+
+static ZyVal zy_repeat(int argc, ZyVal *argv) {
+    const char *s = (argc > 0 && argv[0].t == ZY_STR) ? argv[0].as.s : "";
+    long n = (argc > 1) ? (long)zy_need_num(argv[1], "重复文本") : 0;
+    ZyBuf b;
+    long i;
+    zy_buf_init(&b);
+    if (n < 0) n = 0;
+    for (i = 0; i < n; i++) zy_buf_str(&b, s);
+    return zy_str_own(b.buf);
+}
+
+static ZyVal zy_pad(int argc, ZyVal *argv) {
+    const char *s = (argc > 0 && argv[0].t == ZY_STR) ? argv[0].as.s : "";
+    long n = (argc > 1) ? (long)zy_need_num(argv[1], "填充") : 0;
+    const char *fill = (argc > 2 && argv[2].t == ZY_STR) ? argv[2].as.s : " ";
+    long slen = (long)strlen(s);
+    ZyBuf b;
+    long i;
+    zy_buf_init(&b);
+    if (n <= slen) { zy_buf_str(&b, s); return zy_str_own(b.buf); }
+    if (!fill || !*fill) fill = " ";
+    for (i = 0; i < n - slen; i++) zy_buf_str(&b, fill);
+    zy_buf_str(&b, s);
+    return zy_str_own(b.buf);
+}
+
+static ZyVal zy_chr(int argc, ZyVal *argv) {
+    unsigned cp = (argc > 0) ? (unsigned)zy_need_num(argv[0], "字符") : 0;
+    char *out;
+    int n = 0;
+    if (cp < 0x80) { out = (char *)zy_alloc(2); out[n++] = (char)cp; }
+    else if (cp < 0x800) {
+        out = (char *)zy_alloc(3);
+        out[n++] = (char)(0xC0 | (cp >> 6));
+        out[n++] = (char)(0x80 | (cp & 0x3F));
+    } else if (cp < 0x10000) {
+        out = (char *)zy_alloc(4);
+        out[n++] = (char)(0xE0 | (cp >> 12));
+        out[n++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+        out[n++] = (char)(0x80 | (cp & 0x3F));
+    } else {
+        out = (char *)zy_alloc(5);
+        out[n++] = (char)(0xF0 | (cp >> 18));
+        out[n++] = (char)(0x80 | ((cp >> 12) & 0x3F));
+        out[n++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+        out[n++] = (char)(0x80 | (cp & 0x3F));
+    }
+    out[n] = 0;
+    { ZyVal v; v.t = ZY_STR; v.as.s = out; return v; }
+}
+
+static ZyVal zy_ord(int argc, ZyVal *argv) {
+    const unsigned char *s = (const unsigned char *)((argc > 0 && argv[0].t == ZY_STR) ? argv[0].as.s : "");
+    unsigned cp = 0;
+    if (!s || !*s) return zy_num(-1);
+    if (s[0] < 0x80) cp = s[0];
+    else if ((s[0] & 0xE0) == 0xC0) cp = ((unsigned)(s[0] & 0x1F) << 6) | (s[1] & 0x3F);
+    else if ((s[0] & 0xF0) == 0xE0) cp = ((unsigned)(s[0] & 0x0F) << 12) | ((unsigned)(s[1] & 0x3F) << 6) | (s[2] & 0x3F);
+    else cp = ((unsigned)(s[0] & 0x07) << 18) | ((unsigned)(s[1] & 0x3F) << 12) | ((unsigned)(s[2] & 0x3F) << 6) | (s[3] & 0x3F);
+    return zy_num((double)cp);
+}
+
+
+/* ================= 0.2 新增：列表 / 字典 / 数学 ================= */
+
+static ZyList *zy_need_list(ZyVal v, const char *what) {
+    if (v.t != ZY_LIST) {
+        char msg[160];
+        snprintf(msg, sizeof(msg), "运行时错误：%s 需要列表", what);
+        fputs(msg, stderr); fputc(10, stderr); exit(1);
+    }
+    return v.as.list;
+}
+
+static ZyVal zy_list_append_multi(int argc, ZyVal *argv) {
+    ZyList *l = zy_need_list((argc > 0) ? argv[0] : zy_null(), "追加");
+    int i;
+    for (i = 1; i < argc; i++) zy_list_push(l, argv[i]);
+    return zy_list_val(l);
+}
+
+static ZyVal zy_list_insert(int argc, ZyVal *argv) {
+    ZyList *l = zy_need_list((argc > 0) ? argv[0] : zy_null(), "插入");
+    long pos = (argc > 1) ? (long)zy_need_num(argv[1], "插入") : 0;
+    ZyVal v = (argc > 2) ? argv[2] : zy_null();
+    int i;
+    if (pos < 0) pos = 0;
+    if (pos > l->count) pos = l->count;
+    zy_list_push(l, zy_null());           /* 先扩容 */
+    for (i = l->count - 1; i > pos; i--) l->items[i] = l->items[i - 1];
+    l->items[pos] = v;
+    return zy_list_val(l);
+}
+
+static ZyVal zy_list_remove(int argc, ZyVal *argv) {
+    ZyList *l = zy_need_list((argc > 0) ? argv[0] : zy_null(), "移除");
+    long pos = (argc > 1) ? (long)zy_need_num(argv[1], "移除") : 0;
+    ZyVal out;
+    int i;
+    if (pos < 0 || pos >= l->count) return zy_null();
+    out = l->items[pos];
+    for (i = (int)pos; i < l->count - 1; i++) l->items[i] = l->items[i + 1];
+    l->count--;
+    return out;
+}
+
+static int zy_cmp_val(ZyVal a, ZyVal b) {
+    if (a.t == ZY_NUM && b.t == ZY_NUM) {
+        return (a.as.n < b.as.n) ? -1 : (a.as.n > b.as.n ? 1 : 0);
+    }
+    if (a.t == ZY_STR && b.t == ZY_STR) return strcmp(a.as.s, b.as.s);
+    if (a.t == ZY_NUM && b.t == ZY_STR) return -1;
+    if (a.t == ZY_STR && b.t == ZY_NUM) return 1;
+    return 0;
+}
+
+static int zy_sort_dir = 1;
+static int zy_sort_cmp(const void *pa, const void *pb) {
+    const ZyVal *a = (const ZyVal *)pa;
+    const ZyVal *b = (const ZyVal *)pb;
+    return zy_sort_dir * zy_cmp_val(*a, *b);
+}
+
+static ZyVal zy_list_sort(int argc, ZyVal *argv) {
+    ZyList *l = zy_need_list((argc > 0) ? argv[0] : zy_null(), "排序");
+    zy_sort_dir = (argc > 1 && zy_truthy(argv[1])) ? -1 : 1;
+    qsort(l->items, (size_t)l->count, sizeof(ZyVal), zy_sort_cmp);
+    return zy_list_val(l);
+}
+
+static ZyVal zy_list_reverse(int argc, ZyVal *argv) {
+    ZyList *l = zy_need_list((argc > 0) ? argv[0] : zy_null(), "反转");
+    int i, j;
+    for (i = 0, j = l->count - 1; i < j; i++, j--) {
+        ZyVal t = l->items[i];
+        l->items[i] = l->items[j];
+        l->items[j] = t;
+    }
+    return zy_list_val(l);
+}
+
+static ZyVal zy_list_slice(int argc, ZyVal *argv) {
+    ZyList *l = zy_need_list((argc > 0) ? argv[0] : zy_null(), "切片");
+    long a = (argc > 1 && argv[1].t != ZY_NULL) ? (long)zy_need_num(argv[1], "切片") : 0;
+    long b = (argc > 2 && argv[2].t != ZY_NULL) ? (long)zy_need_num(argv[2], "切片") : l->count;
+    ZyList *out = zy_list_new();
+    long i;
+    if (a < 0) a = 0;
+    if (b > l->count) b = l->count;
+    for (i = a; i < b; i++) zy_list_push(out, l->items[i]);
+    return zy_list_val(out);
+}
+
+static ZyVal zy_list_index(int argc, ZyVal *argv) {
+    ZyList *l = zy_need_list((argc > 0) ? argv[0] : zy_null(), "索引");
+    ZyVal target = (argc > 1) ? argv[1] : zy_null();
+    int i;
+    for (i = 0; i < l->count; i++) {
+        if (zy_eq(l->items[i], target)) return zy_num((double)i);
+    }
+    return zy_num(-1);
+}
+
+static ZyVal zy_list_contains(int argc, ZyVal *argv) {
+    ZyList *l = zy_need_list((argc > 0) ? argv[0] : zy_null(), "含有");
+    ZyVal target = (argc > 1) ? argv[1] : zy_null();
+    int i;
+    for (i = 0; i < l->count; i++) if (zy_eq(l->items[i], target)) return zy_bool(1);
+    return zy_bool(0);
+}
+
+static ZyDict *zy_need_dict(ZyVal v, const char *what) {
+    if (v.t != ZY_DICT) {
+        char msg[160];
+        snprintf(msg, sizeof(msg), "运行时错误：%s 需要字典", what);
+        fputs(msg, stderr); fputc(10, stderr); exit(1);
+    }
+    return v.as.dict;
+}
+
+static ZyVal zy_dict_keys(int argc, ZyVal *argv) {
+    ZyDict *d = zy_need_dict((argc > 0) ? argv[0] : zy_null(), "键");
+    ZyList *l = zy_list_new();
+    int i;
+    for (i = 0; i < d->count; i++) zy_list_push(l, zy_str(d->order[i]->key));
+    return zy_list_val(l);
+}
+
+static ZyVal zy_dict_values(int argc, ZyVal *argv) {
+    ZyDict *d = zy_need_dict((argc > 0) ? argv[0] : zy_null(), "值");
+    ZyList *l = zy_list_new();
+    int i;
+    for (i = 0; i < d->count; i++) zy_list_push(l, *d->order[i]->val);
+    return zy_list_val(l);
+}
+
+static ZyVal zy_dict_has(int argc, ZyVal *argv) {
+    ZyDict *d = zy_need_dict((argc > 0) ? argv[0] : zy_null(), "有键");
+    char *key = (argc > 1) ? zy_to_text(argv[1]) : zy_strdup("");
+    ZyVal *hit = zy_dict_get(d, key);
+    free(key);
+    return zy_bool(hit != NULL);
+}
+
+static ZyVal zy_dict_del(int argc, ZyVal *argv) {
+    ZyDict *d = zy_need_dict((argc > 0) ? argv[0] : zy_null(), "删除键");
+    char *key = (argc > 1) ? zy_to_text(argv[1]) : zy_strdup("");
+    ZyEntry *e;
+    unsigned h = zy_hash(key) % (unsigned)d->nbuckets;
+    ZyEntry *prev = NULL;
+    int 删了 = 0;
+    e = d->buckets[h];
+    while (e) {
+        if (strcmp(e->key, key) == 0) {
+            int i;
+            if (prev) prev->next = e->next; else d->buckets[h] = e->next;
+            for (i = 0; i < d->count; i++) {
+                if (d->order[i] == e) {
+                    int j;
+                    for (j = i; j < d->count - 1; j++) d->order[j] = d->order[j + 1];
+                    break;
+                }
+            }
+            d->count--;
+            删了 = 1;
+            break;
+        }
+        prev = e;
+        e = e->next;
+    }
+    free(key);
+    return zy_bool(删了);
+}
+
+static ZyVal zy_sqrt(int argc, ZyVal *argv) {
+    double n = (argc > 0) ? zy_need_num(argv[0], "平方根") : 0;
+    if (n < 0) { fputs("运行时错误：平方根 参数不能为负数\n", stderr); exit(1); }
+    return zy_num(sqrt(n));
+}
+static ZyVal zy_pow(int argc, ZyVal *argv) {
+    double a = (argc > 0) ? zy_need_num(argv[0], "次方") : 0;
+    double b = (argc > 1) ? zy_need_num(argv[1], "次方") : 0;
+    return zy_num(pow(a, b));
+}
+static ZyVal zy_round(int argc, ZyVal *argv) { return zy_num(floor((argc > 0 ? zy_need_num(argv[0], "取整") : 0) + 0.5)); }
+static ZyVal zy_floor(int argc, ZyVal *argv) { return zy_num(floor((argc > 0) ? zy_need_num(argv[0], "向下取整") : 0)); }
+static ZyVal zy_ceil(int argc, ZyVal *argv) { return zy_num(ceil((argc > 0) ? zy_need_num(argv[0], "向上取整") : 0)); }
+static ZyVal zy_random(int argc, ZyVal *argv) {
+    (void)argc; (void)argv;
+    return zy_num((double)rand() / (double)RAND_MAX);
+}
+static ZyVal zy_randint(int argc, ZyVal *argv) {
+    long a = (argc > 0) ? (long)zy_need_num(argv[0], "随机整数") : 0;
+    long b = (argc > 1) ? (long)zy_need_num(argv[1], "随机整数") : 0;
+    if (b < a) { long t = a; a = b; b = t; }
+    return zy_num((double)(a + rand() % (b - a + 1)));
+}
+static ZyVal zy_pi(int argc, ZyVal *argv) { (void)argc; (void)argv; return zy_num(3.141592653589793); }
+static ZyVal zy_log(int argc, ZyVal *argv) {
+    double n = (argc > 0) ? zy_need_num(argv[0], "对数") : 1;
+    double base = (argc > 1 && argv[1].t != ZY_NULL) ? zy_need_num(argv[1], "对数") : 2.718281828459045;
+    return zy_num(log(n) / log(base));
+}
+static ZyVal zy_assert(int argc, ZyVal *argv) {
+    if (!(argc > 0) || !zy_truthy(argv[0])) {
+        if (argc > 1) zy_throw(argv[1]);
+        zy_throw(zy_str("断言失败"));
+    }
+    return zy_null();
+}
+
+static ZyVal zy_clone(int argc, ZyVal *argv);
+static ZyVal zy_clone_impl(ZyVal v) {
+    if (v.t == ZY_LIST) {
+        ZyList *src = v.as.list;
+        ZyList *out = zy_list_new();
+        int i;
+        for (i = 0; i < src->count; i++) zy_list_push(out, zy_clone_impl(src->items[i]));
+        return zy_list_val(out);
+    }
+    if (v.t == ZY_DICT) {
+        ZyDict *src = v.as.dict;
+        ZyDict *out = zy_dict_new();
+        int i;
+        for (i = 0; i < src->count; i++) zy_dict_set(out, src->order[i]->key, zy_clone_impl(*src->order[i]->val));
+        return zy_dict_val(out);
+    }
+    return v;
+}
+static ZyVal zy_clone(int argc, ZyVal *argv) {
+    return zy_clone_impl((argc > 0) ? argv[0] : zy_null());
+}
+
+static ZyVal zy_modpos(int argc, ZyVal *argv) {
+    double a = (argc > 0) ? zy_need_num(argv[0], "取模") : 0;
+    double b = (argc > 1) ? zy_need_num(argv[1], "取模") : 1;
+    double r;
+    if (b == 0) { fputs("运行时错误：取模 的模不能为零\n", stderr); exit(1); }
+    r = fmod(a, b);
+    if (r < 0) r += fabs(b);
+    return zy_num(r);
+}
+
+static int zy_in(ZyVal v, ZyVal coll) {
+    if (coll.t == ZY_LIST) {
+        ZyList *l = coll.as.list;
+        int i;
+        for (i = 0; i < l->count; i++) if (zy_eq(l->items[i], v)) return 1;
+        return 0;
+    }
+    if (coll.t == ZY_DICT) {
+        char *key = zy_to_text(v);
+        int hit = zy_dict_get(coll.as.dict, key) != NULL;
+        free(key);
+        return hit;
+    }
+    if (coll.t == ZY_STR && v.t == ZY_STR) return strstr(coll.as.s, v.as.s) != NULL;
+    { fputs("运行时错误：「属于」的右侧必须是列表、字典或文本\n", stderr); exit(1); }
+    return 0;
+}
+
 /* 文件 IO */
 static ZyVal zy_read_text(int argc, ZyVal *argv) {
     const char *path;
@@ -530,10 +1063,14 @@ static ZyVal zy_index(ZyVal obj, ZyVal idx, int line) {
             exit(1);
         }
         {
-            char tmp[2];
-            tmp[0] = obj.as.s[i];
-            tmp[1] = 0;
-            return zy_str(tmp);
+            size_t off = zy_utf8_offset(obj.as.s, i);
+            size_t nxt = off + 1;
+            char *tmp;
+            while (obj.as.s[nxt] && (((unsigned char)obj.as.s[nxt]) & 0xC0) == 0x80) nxt++;
+            tmp = (char *)zy_alloc(nxt - off + 1);
+            memcpy(tmp, obj.as.s + off, nxt - off);
+            tmp[nxt - off] = 0;
+            return zy_str_own(tmp);
         }
     }
     if (obj.t == ZY_DICT) {
@@ -575,6 +1112,8 @@ static void zy_list_append(ZyVal list, ZyVal v) {
 }
 
 /* ---------- 入口辅助 ---------- */
+
+#include "zy_sys.h"
 
 static void zy_init(void) {
     SetConsoleOutputCP(65001);

@@ -22,7 +22,7 @@ import { 编译为exe, 默认输出, 找宿主exe, 找启动器 } from '../build
 import { 读包 } from '../build/pkg.ts';
 import { 编译原生 } from '../build/native/native.ts';
 
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
 
 function 读文件(p: string): string {
   try {
@@ -199,7 +199,7 @@ function main(argv: string[]): number {
       return 0;
     }
     if (cmd === 'run') {
-      new 解释器({ 工作目录: process.cwd() }).运行(程序);
+      new 解释器({ 工作目录: process.cwd(), sourcePath: file }).运行(程序);
       return 0;
     }
     return 1;

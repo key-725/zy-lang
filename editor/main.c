@@ -16,8 +16,8 @@
 #include <wchar.h>
 
 #define APP_NAME  L"中语编辑器"
-#define APP_VER   L"0.1.0"
-#define APP_VER_A "0.1.0"
+#define APP_VER   L"0.2.0"
+#define APP_VER_A "0.2.0"
 #define WM_APP_RUN_DONE (WM_APP + 1)
 #define OUT_CAP 131072
 
@@ -883,7 +883,7 @@ static int SelfTest(void)
         /* 4. 调用 --version */
         wsprintfW(cmd, L"\"%s\" --version", exe);
         ok = RunAndCapture(cmd, g_szOutput, OUT_CAP) &&
-             wcsstr(g_szOutput, L"中语 v0.1.0") != NULL;
+             wcsstr(g_szOutput, L"中语 v" APP_VER_A) != NULL;
         if (ok) pass++; else fail++;
         Rep("[%s] run-version", ok ? "PASS" : "FAIL");
 

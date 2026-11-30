@@ -51,7 +51,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const { spawn } = require('node:child_process');
 
-const APP_VERSION = '0.1.0';
+const APP_VERSION = '0.2.0';
 
 let win = null;
 let dirty = false;
@@ -65,6 +65,14 @@ let chosenCompiler = null;
  * 会导致 Electron 启动时崩溃。改为优先使用 exe 同目录的 userdata 文件夹，
  * 不可写时再退回系统默认位置。 */
 function 设置便携数据目录() {
+  const 命令行目录 = process.argv.find((a) => typeof a === 'string' && a.startsWith('--user-data-dir='));
+  if (命令行目录) {
+    const 指定 = 命令行目录.slice('--user-data-dir='.length);
+    app.setPath('userData', 指定);
+    app.setPath('sessionData', 指定);
+    app.setPath('cache', path.join(指定, 'Cache'));
+    return;
+  }
   let 便携 = null;
   try {
     const exeDir = path.dirname(app.getPath("exe"));
@@ -188,7 +196,7 @@ async function uiSelftest(reportPath) {
       kw = await execJs('window.__zyTest.keywordCount()');
       bi = await execJs('window.__zyTest.builtinCount()');
     } catch (_e) { /* ignore */ }
-    add('langdef 已加载（关键字 26 / 内建 12）', kw === 26 && bi === 12, 'kw=' + kw + ' bi=' + bi);
+    add('langdef 已加载（关键字 36 / 内建 92）', kw === 36 && bi === 92, 'kw=' + kw + ' bi=' + bi);
 
     let compileStaticOk = false;
     let compileDynOk = false;

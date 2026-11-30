@@ -14,7 +14,7 @@ import { spawnSync } from 'node:child_process';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const 图标 = path.join(root, 'assets', 'zy.ico');
 const rcedit = path.join(root, 'tmp', 'rcedit', 'node_modules', 'rcedit', 'bin', 'rcedit.exe');
-const pe资源工具 = path.join(root, 'tools', 'pe-resource.mjs');
+/* 历史兼容入口：新构建不再使用 rcedit 改写 SEA/Chromium。 */
 
 /** 目标文件与版本信息 */
 const 目标 = [
@@ -77,7 +77,7 @@ if (vcvars && fs.existsSync(path.join(root, 'assets', 'zy.rc'))) {
   spawnSync('cmd.exe', ['/c', bat], { encoding: 'utf8', timeout: 60000, cwd: root });
 }
 
-/* 找 vcvars */
+/* 找 vcvars（保留给历史资源构建流程） */
 function 找Vcvars() {
   const roots = ['C:/Program Files/Microsoft Visual Studio', 'C:/Program Files (x86)/Microsoft Visual Studio'];
   const 找到 = [];
@@ -96,13 +96,12 @@ function 找Vcvars() {
 
 let 成功 = 0, 失败 = 0, 跳过 = 0;
 
+/* 所有目标都由专用构建脚本以 MSVC .res 或原始发行资源处理。 */
 for (const t of 目标) {
-  /* SEA 产物已在注入前由 prepare-sea-base 处理，不能再改（会破坏 SEA 偏移） */
-  if (path.basename(t.文件) === '中语.exe' && t.文件.indexOf('中语编辑器') < 0) {
-    console.log('跳过（SEA 产物已在底座阶段处理）：' + path.relative(root, t.文件));
-    跳过++;
-    continue;
-  }
+  /* SEA、C 启动器、Electron 均在各自构建阶段处理资源。 */
+  console.log('跳过（资源已在构建期处理）：' + path.relative(root, t.文件));
+  跳过++;
+  continue;
   if (!fs.existsSync(t.文件)) {
     console.log('跳过（不存在）：' + path.relative(root, t.文件));
     跳过++;
@@ -112,8 +111,8 @@ for (const t of 目标) {
   const 参数 = [
     t.文件,
     '--set-icon', 图标,
-    '--set-file-version', '0.1.0.0',
-    '--set-product-version', '0.1.0.0',
+    '--set-file-version', '0.2.0.0',
+    '--set-product-version', '0.2.0.0',
     '--set-version-string', 'FileDescription', t.描述,
     '--set-version-string', 'ProductName', t.产品,
     '--set-version-string', 'InternalName', t.内部名,
@@ -122,31 +121,7 @@ for (const t of 目标) {
     '--set-version-string', 'LegalCopyright', 'Copyright (C) 2026 Zy Language Project',
   ];
 
-  /* 优先用 pe-resource（对 SEA 产物 rcedit 不兼容） */
-  let r;
-  if (fs.existsSync(res文件) && fs.existsSync(pe资源工具)) {
-    const 临时 = path.join(root, 'tmp', 'pe-out-' + Date.now() + '.exe');
-    const script = path.join(root, 'tmp', 'pe-apply.mjs');
-    fs.writeFileSync(script, [
-      "import { 替换资源 } from '" + 'file:///' + pe资源工具.replace(/\\/g, '/') + "';",
-      'console.log(JSON.stringify(替换资源(' + JSON.stringify(t.文件.replace(/\\/g, '/')) + ', ' + JSON.stringify(res文件.replace(/\\/g, '/')) + ', ' + JSON.stringify(临时.replace(/\\/g, '/')) + ')));',
-    ].join('\n'), 'utf8');
-    const pr = spawnSync(process.execPath, [script], { encoding: 'utf8', timeout: 180000 });
-    if (pr.status === 0 && fs.existsSync(临时)) {
-      /* 用新文件替换原文件（若被占用会失败） */
-      try {
-        fs.rmSync(t.文件, { force: true });
-        fs.renameSync(临时, t.文件);
-        r = { status: 0, stderr: '', stdout: '' };
-      } catch (e) {
-        r = { status: 1, stderr: String(e && e.message || e), stdout: '' };
-      }
-    } else {
-      r = { status: pr.status ?? 1, stderr: (pr.stderr || '') + (pr.stdout || ''), stdout: '' };
-    }
-  } else {
-    r = spawnSync(rcedit, 参数, { encoding: 'utf8', timeout: 120000 });
-  }
+  const r = spawnSync(rcedit, 参数, { encoding: 'utf8', timeout: 120000 });
   if (r.status === 0) {
     console.log('OK    ' + path.relative(root, t.文件));
     成功++;

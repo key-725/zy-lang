@@ -80,6 +80,56 @@ function dump语句(st: 语句, depth: number, lines: string[]) {
       for (const s of st.body) dump语句(s, depth + 1, lines);
       break;
     }
+    /* ---------------- 0.2 新增 ---------------- */
+    case '复合赋值': {
+      out(lines, depth, '复合赋值 ' + st.name + ' ' + st.op + '=');
+      dump表达式(st.value, depth + 1, lines);
+      break;
+    }
+    case '自增自减': {
+      out(lines, depth, '自增自减 ' + st.name + (st.delta > 0 ? '++' : '--'));
+      break;
+    }
+    case '对于': {
+      out(lines, depth, '对于');
+      out(lines, depth + 1, '初始化:');
+      if (st.init) dump语句(st.init, depth + 2, lines);
+      out(lines, depth + 1, '条件:');
+      if (st.cond) dump表达式(st.cond, depth + 2, lines);
+      out(lines, depth + 1, '体:');
+      for (const s of st.body) dump语句(s, depth + 2, lines);
+      out(lines, depth + 1, '更新:');
+      if (st.update) dump语句(st.update, depth + 2, lines);
+      break;
+    }
+    case '重复': {
+      out(lines, depth, '重复');
+      out(lines, depth + 1, '体:');
+      for (const s of st.body) dump语句(s, depth + 2, lines);
+      out(lines, depth + 1, '直到:');
+      dump表达式(st.until, depth + 2, lines);
+      break;
+    }
+    case '选择': {
+      out(lines, depth, '选择');
+      dump表达式(st.value, depth + 1, lines);
+      for (const cs of st.cases) {
+        out(lines, depth + 1, '情况:');
+        dump表达式(cs.value, depth + 2, lines);
+        for (const s of cs.body) dump语句(s, depth + 2, lines);
+      }
+      if (st.defaultBody) {
+        out(lines, depth + 1, '默认:');
+        for (const s of st.defaultBody) dump语句(s, depth + 2, lines);
+      }
+      break;
+    }
+    case '断言': {
+      out(lines, depth, '断言');
+      dump表达式(st.cond, depth + 1, lines);
+      if (st.message) dump表达式(st.message, depth + 1, lines);
+      break;
+    }
     case '尝试': {
       out(lines, depth, '尝试');
       for (const s of st.body) dump语句(s, depth + 1, lines);
@@ -152,8 +202,18 @@ function dump表达式(e: 表达式, depth: number, lines: string[]) {
       break;
     }
     case '一元': {
-      out(lines, depth, (e.op === '取负' ? '取负' : '非'));
+      out(lines, depth, e.op);
       dump表达式(e.operand, depth + 1, lines);
+      break;
+    }
+    case '三元': {
+      out(lines, depth, '三元');
+      out(lines, depth + 1, '条件:');
+      dump表达式(e.cond, depth + 2, lines);
+      out(lines, depth + 1, '真值:');
+      dump表达式(e.then, depth + 2, lines);
+      out(lines, depth + 1, '假值:');
+      dump表达式(e.else, depth + 2, lines);
       break;
     }
     case '二元': {

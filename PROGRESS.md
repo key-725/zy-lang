@@ -2,56 +2,66 @@
 
 > 断点续跑手册：任何一轮中断后，从这里看「下一步」即可继续。
 
-## 当前里程碑
+## 当前状态
 
-**M6 VS Code 扩展（✅ 完成，剩 GUI 实机验证）**
+**语言版本 v0.3.0（语法）/ v0.2.0（工具链兼容）**，全部 13 个测试文件通过（含原生系统 API 与 Electron 打包自测）。
 
 ## 里程碑进度
 
 | 里程碑 | 内容 | 状态 |
 | --- | --- | --- |
 | M1 | 语言规范 v0.1 + 目录骨架 + 一键测试命令 | ✅ 完成 |
-| M2 | 词法分析 + 语法分析 + AST 打印（--dump-ast） | ✅ 完成 |
-| M3 | 解释器核心：变量/运算/条件/循环/函数 → 你好世界与斐波那契跑通 | ✅ 完成 |
-| M4 | 完整特性 + 全中文错误信息（含行列与建议） | 待办 |
-| M5 | 测试补齐 + 10 个示例全部通过 | 待办 |
-| M6 | VS Code 扩展：高亮 + 一键运行 | ✅ 完成 |
-| M7 | LSP 或 Web 编辑器（进阶能力） | 待办 |
-| M8 | 文档打磨 + v0.1 打 tag 发布 | 待办 |
+| M2 | 词法分析 + 语法分析 + AST 打印 | ✅ 完成 |
+| M3 | 解释器核心：变量/运算/条件/循环/函数 | ✅ 完成 |
+| M4 | 完整特性 + 全中文错误信息（含行列与建议） | ✅ 完成 |
+| M5 | 测试补齐 + 示例全部通过 | ✅ 完成 |
+| M6 | VS Code 扩展：高亮 + 补全 + 一键运行 | ✅ 完成 |
+| M7 | 编译为 exe：SEA 静态 / 动态启动器 / 原生 C 后端 | ✅ 完成 |
+| M8 | Electron 编辑器（HTML+CSS+SVG）+ 代码签名 + 安装程序 | ✅ 完成 |
+| M9 | **语言 v0.2 扩展**：新语法 + 39 个新内建 + 原生后端同步 | ✅ 完成 |
+| M10 | **语言 v0.3 扩展**：乘方/不属于/位运算 + 41 个原生 Win32 系统 API + 卸载残留修复 | ✅ 完成 |
 
-## M2 待办
+## 语言能力总览（v0.3）
 
-- [x] 目录骨架、package.json、npm test 一键命令（M1 收尾）
-- [x] src/langdef/：关键字、运算符、内建函数 单一数据源
-- [x] src/lexer/：全角归一化 + 词法分析器（含字符串插值拆分）
-- [x] src/parser/：递归下降解析器 + 结构化语法错误
-- [x] src/ast/：AST 类型 + dump 打印
-- [x] src/cli/：run / check / ast(--dump-ast) / repl / --version 骨架
-- [x] examples/ 全部 11 个示例可解析
-- [x] 测试：lexer/parser 单测（40 个全过）+ 11 个示例解析验证
-- [x] 全部测试通过 → git commit → 汇报
+| 方面 | 能力 |
+| --- | --- |
+| 关键字 | 36 个 |
+| 内建函数 | 92 个（文本/列表/字典/数学/文件 + 41 个原生系统 API） |
+| 语句 | 表达式、变量、赋值、复合赋值、自增自减、如果/否则如果/否则/除非、当、遍历、计数循环、对于、重复、选择、函数、返回、类、尝试/捕获/最后、抛出、断言、跳出、继续、导入 |
+| 表达式 | 字面量、标识符、列表、字典、调用、索引、属性、一元、二元、三元、插值 |
+| 运算符 | `+ - * / % ** == != < > <= >= && \|\| ! & \| ^ ~ << >>` + 中文别名 + 属于/不属于 |
 
-## M6 待办
+## 产物
 
-- [x] tools/gen-vscode.mjs：从 src/langdef/tokens.ts + builtins.ts 自动生成 tmLanguage.json 与 completions.json
-- [x] editor/vscode/：package.json（languages/grammars/commands/activationEvents）+ extension.js（补全提供者 + 一键运行）+ lib.js（纯 Node 运行逻辑，可注入测试）+ language-configuration.json + README
-- [x] 单测：生成脚本、数据源一致性、一键运行逻辑、扩展接线 + 正则编译守护 + tokenization 冒烟（tests/unit/vscode.test.ts，5 个）
-- [ ] 扩展 GUI 验证：F5 调试宿主打开 examples/，高亮与一键运行正常（沙箱无 VS Code，留给用户实机验证；自动化验证已覆盖规则编译与命中、补全一致性、运行接线）
-- [ ] 全部测试通过 → git commit → 汇报
+| 产物 | 说明 | 体积 |
+| --- | --- | --- |
+| `dist/中语.exe` | 编译器/解释器（Node SEA） | 89 MB |
+| `dist/中语启动器.exe` | 动态编译产物运行时 | 175 KB |
+| `dist/编辑器.exe` | Win32 编辑器（C 内核） | 200 KB |
+| `dist/中语编辑器-win32-x64/` | Electron 编辑器（便携目录） | 239 MB |
+| `dist/中语安装程序-0.2.0.exe` | NSIS 安装程序（需管理员） | 156 MB |
 
-## 已确认的关键决策（详见 docs/ADR.md）
+## 三种编译模式
 
-- 实现语言：TypeScript，Node 24 原生 type-stripping 直接运行，零依赖
-- 风格：类 Python 缩进式；类型系统：动态；注释 // + ///
-- 中文运算符为独立 token；插值 ${}；导入 `导入 "路径" 为 别名`
-- 项目位于 zy-lang/ 独立 git 仓库
+```powershell
+.\中语.exe compile 程序.zy              # 静态：89 MB，零依赖
+.\中语.exe compile 程序.zy --dynamic    # 动态：175 KB，需 中语.exe
+.\中语.exe compile 程序.zy --native     # 原生：145 KB，零依赖 ★推荐
+```
 
-## 已知问题 / 风险
+## 构建与验证
 
-- （暂无）
+```powershell
+node tools/build-all.mjs       # 一键构建全部产物
+node tools/run-tests.mjs      # 全部测试
+node tools/verify-dist.mjs    # 产物验证
+node tools/verify-editor-ui.mjs  # Electron 编辑器无头自测
+```
 
-## 下一步
+## 下一步候选
 
-- M4：完整特性（导入/类/自我 等）与全中文错误信息打磨
-- M5：测试补齐 + e2e golden
-- M6 遗留：用户实机 F5 安装验证（沙箱无 VS Code）
+- [ ] `导入` 语句实现（模块加载与命名空间）
+- [ ] `类` 定义实现（对象、属性、方法、`自我`）
+- [ ] 属性访问 `.名` 在原生后端的支持
+- [ ] checker 阶段（静态检查）落地
+- [ ] 公开仓库与 v0.2 发布说明

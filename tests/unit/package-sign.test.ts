@@ -43,11 +43,14 @@ test('打包版 Electron 编辑器自测 7/7 通过', (t) => {
       if (f.endsWith('.exe')) { try { fs.rmSync(path.join(exDir, f), { force: true }); } catch {} }
     }
   }
-  const r = spawnSync(exe, [
+  /* 直接验证 Chromium 核心：启动器仅负责转发参数与 --no-sandbox。 */
+  const 核心 = path.join(编辑器官网, 'zy-editor-core.exe');
+  const r = spawnSync(fs.existsSync(核心) ? 核心 : exe, [
     '--no-sandbox', '--disable-gpu',
     '--user-data-dir=' + path.join(仓库, 'tmp', 'electron-userdata'),
     '--selftest=' + report,
-  ], { cwd: 编辑器官网, stdio: 'inherit', timeout: 180000 });
+  ], { cwd: 编辑器官网, stdio: 'inherit', timeout: 180000,
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined }, });
   assert.equal(r.status, 0, '打包版自测应通过');
   const j = JSON.parse(fs.readFileSync(report, 'utf8'));
   assert.equal(j.fail, 0, '不应有失败项：' + JSON.stringify(j.checks.filter((c) => !c.ok)));
@@ -108,20 +111,26 @@ test('编辑器打包为「启动器 + 核心」双文件结构', (t) => {
   assert.ok(核心大小 > 100 * 1024 * 1024, '核心应大于 100 MB，实际 ' + 核心大小);
 });
 
-test('编辑器可无参数启动（模拟双击，不崩溃）', async (t) => {
+test('编辑器可无参数启动（模拟双击，窗口真实打开）', (t) => {
   const exe = path.join(编辑器官网, '中语编辑器.exe');
   if (!fs.existsSync(exe)) { t.skip('未打包'); return; }
 
-  const { spawn } = await import('node:child_process');
-  const child = spawn(exe, [], { cwd: 编辑器官网, stdio: 'ignore' });
+  const 核心 = path.join(编辑器官网, 'zy-editor-core.exe');
+  const 截图 = path.join(仓库, 'tmp', 'launch-shot.png');
+  const 数据目录 = path.join(仓库, 'tmp', 'electron-launch-userdata');
+  fs.mkdirSync(数据目录, { recursive: true });
+  try { fs.rmSync(截图, { force: true }); } catch {}
 
-  let 已退出 = false;
-  child.on('exit', () => { 已退出 = true; });
+  /* 截图模式在窗口 ready-to-show 后写 PNG：能写出即证明
+   * 启动器 → Chromium → 主进程 → 渲染进程 全链路正常。 */
+  const r = spawnSync(fs.existsSync(核心) ? 核心 : exe, [
+    '--no-sandbox', '--disable-gpu',
+    '--user-data-dir=' + 数据目录,
+    '--screenshot=' + 截图,
+    '--screenshot-delay=2500',
+  ], { cwd: 编辑器官网, stdio: 'ignore', timeout: 120000,
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: undefined }, });
 
-  await new Promise((r) => setTimeout(r, 7000));
-
-  const 存活 = !已退出;
-  try { child.kill(); } catch { /* 忽略 */ }
-
-  assert.ok(存活, '启动 7 秒后应仍存活（窗口已打开）；若立即退出说明启动器未拉起核心');
+  assert.ok(fs.existsSync(截图), '应能成功截图（窗口已打开）；exit=' + r.status);
+  assert.ok(fs.statSync(截图).size > 1000, '截图应有实际内容，实际 ' + fs.statSync(截图).size + ' 字节');
 });

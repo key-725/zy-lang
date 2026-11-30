@@ -74,7 +74,7 @@ try { fs.rmSync(最终名, { force: true }); } catch {}
 
 // 附带用户说明（与 exe 一同分发）
 const 说明 = [
-  '中语编辑器 v0.1.0 —— C 语言内核 + Win32 图形界面',
+  '中语编辑器 v0.2.0 —— C 语言内核 + Win32 图形界面',
   '================================================',
   '',
   '【是什么】',
@@ -102,4 +102,12 @@ const 说明 = [
 fs.writeFileSync(path.join(dist, '使用说明-编辑器.txt'), 说明, 'utf8');
 fs.renameSync(out, 最终名);
 console.log('✔ dist/编辑器.exe 构建完成（' + fs.statSync(最终名).size + ' 字节）');
+
+/* 签名（须在图标设置之后：签名会改写文件） */
+const 签名脚本 = path.join(root, 'tools', 'sign-one.mjs');
+if (fs.existsSync(path.join(root, 'tools', 'certs', 'zy-codesign.pfx')) && fs.existsSync(签名脚本)) {
+  console.log('');
+  console.log('=== 代码签名 ===');
+  spawnSync(process.execPath, [签名脚本, 最终名], { cwd: root, stdio: 'inherit', timeout: 600000 });
+}
 if (/warning/i.test(日志)) console.log('编译警告数：' + (日志.match(/warning/gi) || []).length);

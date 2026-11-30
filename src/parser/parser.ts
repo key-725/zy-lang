@@ -5,7 +5,7 @@
  */
 import type { Token } from '../lexer/lexer.ts';
 import type { 程序, 语句, 表达式, 参数定义 } from '../ast/ast.ts';
-import { OPERATOR_PRECEDENCE, BINARY_OPERATORS } from '../langdef/tokens.ts';
+import { OPERATOR_PRECEDENCE } from '../langdef/tokens.ts';
 import { 语法错误 } from '../errors.ts';
 
 /** 块结束 token 集合 */
@@ -175,6 +175,22 @@ class Parser {
       case '关键字': return this.parseKeywordStatement(t);
       default: break;
     }
+    // 0.2：复合赋值 a += 2 / a 加等 2
+    if (t.kind === '标识符' && this.peek(1).kind === '复合赋值') {
+      this.adv();                       // 标识符
+      const opTok = this.adv();         // 复合赋值
+      const value = this.parseExpression();
+      this.eatLineEnd();
+      return { kind: '复合赋值', name: String(t.value), op: String(opTok.value), value, line: t.line, col: t.col };
+    }
+    // 0.2：自增自减 a++ / a-- / a 自增 / a 自减
+    if (t.kind === '标识符' && this.peek(1).kind === '自增自减') {
+      this.adv();                       // 标识符
+      const incTok = this.adv();        // 自增自减
+      this.eatLineEnd();
+      const delta = (Number(incTok.value) === -1 ? -1 : 1) as 1 | -1;
+      return { kind: '自增自减', name: String(t.value), delta, line: t.line, col: t.col };
+    }
     // 裸赋值：目标链（标识符[..].名）后跟 赋值等号 → 赋值语句
     if (t.kind === '标识符' && this.looksLikeAssign()) {
       const target = this.parseAssignTarget();
@@ -257,6 +273,115 @@ class Parser {
           break;
         }
         return { kind: '如果', branches, elseBody, line, col };
+      }
+      case '除非': {
+        // 除非 条件：…  ≡  如果 非 条件：…
+        this.adv();
+        const cond = this.parseExpression();
+        this.eat('标点', ':');
+        const body = this.parseBlock(false);
+        if (this.is('反缩进')) this.adv();
+        const branches = [{ cond: { kind: '一元', op: '非', operand: cond, line, col } as 表达式, body }];
+        let elseBody: 语句[] | null = null;
+        for (;;) {
+          if (this.is('换行')) { this.adv(); continue; }
+          if (this.is('关键字', '否则')) {
+            this.adv();
+            this.eat('标点', ':');
+            elseBody = this.parseBlock(false);
+            this.吃反缩进();
+            break;
+          }
+          break;
+        }
+        return { kind: '如果', branches, elseBody, line, col };
+      }
+      case '对于': {
+        // 对于 i = 起 至 止 [步长 s]：
+        this.adv();
+        const nameTok = this.eat('标识符');
+        const name = String(nameTok.value);
+        this.eat('赋值等号');
+        const 起值 = this.parseExpression();
+        this.eat('关键字', '至');
+        const 止值 = this.parseExpression();
+        let 步长值: 表达式 | null = null;
+        if (this.match('关键字', '步长')) {
+          步长值 = this.parseExpression();
+        }
+        this.eat('标点', ':');
+        const body = this.parseBlock(false);
+        this.吃反缩进();
+
+        const init: 语句 = { kind: '变量定义', name, init: 起值, line, col };
+        // 「至」为闭区间（含终点）：正步长用「小于等于」，负步长用「大于等于」
+        const 负步长 = 步长值 && 步长值.kind === '一元' && 步长值.op === '取负';
+        const 比较op = 负步长 ? '大于等于' : '小于等于';
+        const cond: 表达式 = {
+          kind: '二元', op: 比较op,
+          left: { kind: '标识符', name, line, col },
+          right: 止值, line, col,
+        };
+        const update: 语句 = 步长值
+          ? { kind: '复合赋值', name, op: '加', value: 步长值, line, col }
+          : { kind: '自增自减', name, delta: 1, line, col };
+        return { kind: '对于', init, cond, update, body, line, col };
+      }
+      case '重复': {
+        // 重复： … 直到 条件
+        this.adv();
+        this.eat('标点', ':');
+        const body = this.parseBlock(false);
+        if (this.is('反缩进')) this.adv();
+        for (;;) {
+          if (this.is('换行')) { this.adv(); continue; }
+          break;
+        }
+        this.eat('关键字', '直到');
+        const until = this.parseExpression();
+        this.eatLineEnd();
+        return { kind: '重复', body, until, line, col };
+      }
+      case '选择': {
+        // 选择 值： 情况 值1： … 情况 值2： … 默认： …
+        this.adv();
+        const value = this.parseExpression();
+        this.eat('标点', ':');
+        if (this.is('换行')) this.adv();
+        if (this.is('缩进')) this.adv();
+        const cases: { value: 表达式; body: 语句[] }[] = [];
+        let defaultBody: 语句[] | null = null;
+        for (;;) {
+          if (this.is('换行')) { this.adv(); continue; }
+          if (this.is('关键字', '情况')) {
+            this.adv();
+            const cv = this.parseExpression();
+            this.eat('标点', ':');
+            const cb = this.parseBlock(false);
+            this.吃反缩进();
+            cases.push({ value: cv, body: cb });
+            continue;
+          }
+          if (this.is('关键字', '默认')) {
+            this.adv();
+            this.eat('标点', ':');
+            defaultBody = this.parseBlock(false);
+            this.吃反缩进();
+            break;
+          }
+          break;
+        }
+        // 消费 选择 自身块的收尾反缩进
+        if (this.is('反缩进')) this.adv();
+        return { kind: '选择', value, cases, defaultBody, line, col };
+      }
+      case '断言': {
+        this.adv();
+        const cond = this.parseExpression();
+        let message: 表达式 | null = null;
+        if (this.match('标点', ',')) message = this.parseExpression();
+        this.eatLineEnd();
+        return { kind: '断言', cond, message, line, col };
       }
       case '当': {
         this.adv();
@@ -405,7 +530,16 @@ class Parser {
   // ============ 表达式 ============
 
   private parseExpression(): 表达式 {
-    return this.parseBinary(1);
+    const cond = this.parseBinary(1);
+    // 0.2：三元表达式  条件 ? 真值 : 假值
+    if (this.is('问号')) {
+      this.adv();
+      const then = this.parseExpression();
+      this.eat('标点', ':');
+      const els = this.parseExpression();
+      return { kind: '三元', cond, then, else: els, line: cond.line, col: cond.col };
+    }
+    return cond;
   }
 
   private parseBinary(minPrec: number): 表达式 {
@@ -419,7 +553,12 @@ class Parser {
           // 一元非 已在 parseUnary 处理，这里只处理二元
           this.adv();
           const right = this.parseBinary(prec + 1);
-          left = { kind: '二元', op, left, right, line: left.line, col: left.col };
+          if (op === '不属于') {
+            const member: 表达式 = { kind: '二元', op: '属于', left, right, line: left.line, col: left.col };
+            left = { kind: '一元', op: '非', operand: member, line: t.line, col: t.col };
+          } else {
+            left = { kind: '二元', op, left, right, line: left.line, col: left.col };
+          }
           continue;
         }
       }
@@ -440,7 +579,24 @@ class Parser {
       const operand = this.parseUnary();
       return { kind: '一元', op: '非', operand, line: t.line, col: t.col };
     }
-    return this.parsePostfix();
+    if (t.kind === '运算符' && t.value === '位非') {
+      this.adv();
+      const operand = this.parseUnary();
+      return { kind: '一元', op: '位非', operand, line: t.line, col: t.col };
+    }
+    return this.parsePower();
+  }
+
+  /** 乘方高于一元取负/非，且右结合；右侧递归一元以支持 2 ** -1。 */
+  private parsePower(): 表达式 {
+    const left = this.parsePostfix();
+    if (this.is('运算符', '乘方')) {
+      const t = this.adv();
+      const right = this.parseUnary();
+      const callee: 表达式 = { kind: '标识符', name: '次方', line: t.line, col: t.col };
+      return { kind: '调用', callee, args: [left, right], line: left.line, col: left.col };
+    }
+    return left;
   }
 
   private parsePostfix(): 表达式 {

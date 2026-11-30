@@ -5,6 +5,13 @@
  * 异常：抛出 → 抛出信号；尝试/捕获 捕获信号，未捕获则转为 中语错误 上抛。
  */
 import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+
+/** 供内部动态引用（保持与 ESM 导入一致的语义） */
+const require_fs = () => fs;
+const require_path = () => path;
 import type { 程序, 语句, 表达式 } from '../ast/ast.ts';
 import { 中语错误, 运行时错误 } from '../errors.ts';
 import { tokenize } from '../lexer/lexer.ts';
@@ -60,6 +67,8 @@ class 抛出信号 { value: Zy值; constructor(v: Zy值) { this.value = v; } }
 
 // ---------- 运行选项 ----------
 export interface 运行选项 {
+  /** 当前源文件路径（导入时用于定位相对路径） */
+  sourcePath?: string | null;
   输出?: (文本: string) => void;
   输入?: () => string;
   工作目录?: string;
@@ -105,7 +114,69 @@ function 深度相等(a: Zy值, b: Zy值): boolean {
 }
 
 // ---------- 解释器 ----------
+/** 深拷贝列表/字典，其他值原样返回（0.2 新增，供 克隆() 使用） */
+function 深拷贝(v: Zy值): Zy值 {
+  if (Array.isArray(v)) return v.map(深拷贝);
+  if (v instanceof ZyDict) {
+    const m = new Map<string, Zy值>();
+    for (const [k, x] of v.map) m.set(k, 深拷贝(x));
+    return new ZyDict(m);
+  }
+  return v;
+}
+
+/** 去掉路径的 .zy 后缀，得到默认命名空间名 */
+function 取命名空间名(p: string): string {
+  const i = p.lastIndexOf('/');
+  const 文件 = i >= 0 ? p.slice(i + 1) : p;
+  return 文件.endsWith('.zy') ? 文件.slice(0, -3) : 文件;
+}
+
 export class 解释器 {
+  /** 已导入模块的缓存：绝对路径 → 该模块导出的顶层定义 */
+  private 模块缓存 = new Map<string, Map<string, Zy值>>();
+  /** 当前源文件路径（导入时定位相对路径用） */
+  private sourcePath: string | null;
+
+  /** 导入模块：执行一次并返回其顶层定义 */
+  private 导入模块(相对路径: string, 别名: string | null, line: number, col: number): Map<string, Zy值> {
+    const fsMod = require_fs();
+    const pathMod = require_path();
+    const 基 = this.sourcePath ? pathMod.dirname(this.sourcePath) : (this.cwd || process.cwd());
+    const 绝对 = pathMod.isAbsolute(相对路径) ? 相对路径 : pathMod.resolve(基, 相对路径);
+
+    const 缓存 = this.模块缓存.get(绝对);
+    if (缓存) return 缓存;
+
+    let 源码: string;
+    try {
+      源码 = fsMod.readFileSync(绝对, 'utf8');
+    } catch {
+      throw 运行时错误('无法导入模块「' + 相对路径 + '」', '请确认文件存在且为 UTF-8 编码', line, col);
+    }
+
+    /* 在独立环境里执行模块，取其顶层定义 */
+    const 模块环境 = new 环境(this.global);
+    const 子解释器 = new 解释器({
+      工作目录: this.cwd,
+      输出: this.输出,
+      输入: this.输入,
+      sourcePath: 绝对,
+    });
+    子解释器.模块缓存 = this.模块缓存;
+    try {
+      const 程序 = parseProgram(tokenize(源码, 绝对), 绝对);
+      子解释器.运行(程序, 模块环境);
+    } catch (e) {
+      throw 运行时错误('导入模块「' + 相对路径 + '」失败：' + String((e as Error)?.message ?? e), '检查模块内容', line, col);
+    }
+
+    const 导出 = new Map<string, Zy值>();
+    for (const [k, v] of 模块环境.vars) 导出.set(k, v);
+    this.模块缓存.set(绝对, 导出);
+    return 导出;
+  }
+
   private global: 环境;
   private 输出: (文本: string) => void;
   private 输入: () => string;
@@ -114,6 +185,7 @@ export class 解释器 {
   private tryDepth = 0;
 
   constructor(opts: 运行选项 = {}) {
+    this.sourcePath = opts.sourcePath ?? null;
     this.global = new 环境();
     this.输出 = opts.输出 ?? ((s) => console.log(s));
     this.输入 = opts.输入 ?? (() => { try { return fs.readFileSync(0, 'utf8').split('\n')[0] ?? ''; } catch { return ''; } });
@@ -204,11 +276,395 @@ export class 解释器 {
       try { fs.writeFileSync(full, 内容, 'utf8'); return 内容.length; }
       catch { throw 运行时错误('无法写入文件「' + p + '」', '请确认目录存在', 0, 0); }
     });
+    /* ================= 0.2 新增内建 ================= */
+
+    /* ---------- 文本 ---------- */
+    定义('分割', (args) => {
+      const s = 转为文本(args[0] ?? '');
+      const sep = 转为文本(args[1] ?? '');
+      return sep === '' ? Array.from(s) : s.split(sep);
+    });
+    定义('连接', (args) => {
+      const list = args[0];
+      if (!Array.isArray(list)) throw 运行时错误('连接() 第一个参数必须是列表', '', 0, 0);
+      return list.map(转为文本).join(args.length > 1 ? 转为文本(args[1]) : '');
+    });
+    定义('替换', (args) => {
+      const s = 转为文本(args[0] ?? '');
+      const 旧 = 转为文本(args[1] ?? '');
+      const 新 = 转为文本(args[2] ?? '');
+      if (旧 === '') return s;
+      return s.split(旧).join(新);
+    });
+    定义('包含', (args) => 转为文本(args[0] ?? '').includes(转为文本(args[1] ?? '')));
+    定义('开头是', (args) => 转为文本(args[0] ?? '').startsWith(转为文本(args[1] ?? '')));
+    定义('结尾是', (args) => 转为文本(args[0] ?? '').endsWith(转为文本(args[1] ?? '')));
+    定义('转大写', (args) => 转为文本(args[0] ?? '').toUpperCase());
+    定义('转小写', (args) => 转为文本(args[0] ?? '').toLowerCase());
+    定义('去空白', (args) => 转为文本(args[0] ?? '').trim());
+    定义('子文本', (args) => {
+      const s = 转为文本(args[0] ?? '');
+      const 起 = Number(args[1] ?? 0);
+      const 止 = args.length > 2 ? Number(args[2]) : s.length;
+      return s.slice(起, 止);
+    });
+    定义('查找', (args) => {
+      const s = 转为文本(args[0] ?? '');
+      const 子 = 转为文本(args[1] ?? '');
+      const 起 = args.length > 2 ? Number(args[2]) : 0;
+      return s.indexOf(子, 起);
+    });
+    定义('重复文本', (args) => 转为文本(args[0] ?? '').repeat(Math.max(0, Math.floor(Number(args[1] ?? 0)))));
+    定义('填充', (args) => {
+      const s = 转为文本(args[0] ?? '');
+      const 长 = Math.max(0, Math.floor(Number(args[1] ?? 0)));
+      const 符 = 转为文本(args[2] ?? ' ');
+      return s.padStart(长, 符 || ' ');
+    });
+    定义('字符', (args) => String.fromCodePoint(Number(args[0] ?? 0)));
+    定义('码点', (args) => 转为文本(args[0] ?? '').codePointAt(0) ?? -1);
+
+    /* ---------- 列表 ---------- */
+    定义('追加', (args) => {
+      const list = args[0];
+      if (!Array.isArray(list)) throw 运行时错误('追加() 第一个参数必须是列表', '', 0, 0);
+      for (let i = 1; i < args.length; i++) list.push(args[i]);
+      return list;
+    });
+    定义('插入', (args) => {
+      const list = args[0];
+      if (!Array.isArray(list)) throw 运行时错误('插入() 第一个参数必须是列表', '', 0, 0);
+      const 位 = Math.max(0, Math.min(list.length, Math.floor(Number(args[1] ?? 0))));
+      list.splice(位, 0, args[2] ?? null);
+      return list;
+    });
+    定义('移除', (args) => {
+      const list = args[0];
+      if (!Array.isArray(list)) throw 运行时错误('移除() 第一个参数必须是列表', '', 0, 0);
+      const 位 = Math.floor(Number(args[1] ?? 0));
+      const 出 = list.splice(位, 1);
+      return 出.length ? 出[0] : null;
+    });
+    定义('排序', (args) => {
+      const list = args[0];
+      if (!Array.isArray(list)) throw 运行时错误('排序() 第一个参数必须是列表', '', 0, 0);
+      const 降序 = 真值(args[1] ?? false);
+      list.sort((a, b) => {
+        if (是数字(a) && 是数字(b)) return 降序 ? b - a : a - b;
+        return 降序 ? 转为文本(b).localeCompare(转为文本(a)) : 转为文本(a).localeCompare(转为文本(b));
+      });
+      return list;
+    });
+    定义('反转', (args) => {
+      const list = args[0];
+      if (!Array.isArray(list)) throw 运行时错误('反转() 第一个参数必须是列表', '', 0, 0);
+      list.reverse();
+      return list;
+    });
+    定义('切片', (args) => {
+      const list = args[0];
+      if (!Array.isArray(list)) throw 运行时错误('切片() 第一个参数必须是列表', '', 0, 0);
+      const 起 = args.length > 1 && args[1] !== null ? Math.floor(Number(args[1])) : 0;
+      const 止 = args.length > 2 && args[2] !== null ? Math.floor(Number(args[2])) : list.length;
+      return list.slice(起, 止);
+    });
+    定义('索引', (args) => {
+      const list = args[0];
+      if (!Array.isArray(list)) throw 运行时错误('索引() 第一个参数必须是列表', '', 0, 0);
+      return list.findIndex((x) => 深度相等(x, args[1] ?? null));
+    });
+    定义('含有', (args) => {
+      const list = args[0];
+      if (!Array.isArray(list)) throw 运行时错误('含有() 第一个参数必须是列表', '', 0, 0);
+      return list.some((x) => 深度相等(x, args[1] ?? null));
+    });
+
+    /* ---------- 字典 ---------- */
+    const 要字典 = (v: Zy值, 名: string): ZyDict => {
+      if (!(v instanceof ZyDict)) throw 运行时错误(名 + '() 第一个参数必须是字典', '', 0, 0);
+      return v;
+    };
+    定义('键', (args) => Array.from(要字典(args[0], '键').map.keys()));
+    定义('值', (args) => Array.from(要字典(args[0], '值').map.values()));
+    定义('有键', (args) => 要字典(args[0], '有键').map.has(转为文本(args[1] ?? '')));
+    定义('删除键', (args) => 要字典(args[0], '删除键').map.delete(转为文本(args[1] ?? '')));
+
+    /* ---------- 数学 ---------- */
+    定义('平方根', (args) => {
+      const n = args[0];
+      if (!是数字(n)) throw 运行时错误('平方根() 参数必须是数字', '', 0, 0);
+      if (n < 0) throw 运行时错误('平方根() 参数不能为负数', '', 0, 0);
+      return Math.sqrt(n);
+    });
+    定义('次方', (args) => Math.pow(Number(args[0] ?? 0), Number(args[1] ?? 0)));
+    定义('取整', (args) => Math.round(Number(args[0] ?? 0)));
+    定义('向下取整', (args) => Math.floor(Number(args[0] ?? 0)));
+    定义('向上取整', (args) => Math.ceil(Number(args[0] ?? 0)));
+    定义('随机数', () => Math.random());
+    定义('随机整数', (args) => {
+      const a = Math.ceil(Number(args[0] ?? 0));
+      const b = Math.floor(Number(args[1] ?? 0));
+      return a + Math.floor(Math.random() * (b - a + 1));
+    });
+    定义('圆周率', () => Math.PI);
+    定义('对数', (args) => {
+      const n = Number(args[0] ?? 0);
+      const 底 = args.length > 1 && args[1] !== null ? Number(args[1]) : Math.E;
+      return Math.log(n) / Math.log(底);
+    });
+
+    /* ---------- 其他 ---------- */
+    定义('断言', (args) => {
+      if (!真值(args[0] ?? null)) throw 运行时错误(args.length > 1 ? 转为文本(args[1]) : '断言失败', '', 0, 0);
+      return null;
+    });
+    定义('克隆', (args) => 深拷贝(args[0] ?? null));
+    定义('取模', (args) => {
+      const a = Number(args[0] ?? 0);
+      const b = Number(args[1] ?? 1);
+      return ((a % b) + b) % b;
+    });
+
+    /* ---------- 0.3 系统 API ---------- */
+    const 路径值 = (v: Zy值): string => {
+      const p = 转为文本(v ?? '');
+      return path.isAbsolute(p) ? p : path.resolve(this.cwd, p);
+    };
+    const 新建字典 = (对象: Record<string, Zy值>): ZyDict => new ZyDict(new Map(Object.entries(对象)));
+    const 运行注册表 = (参数: string[]) => spawnSync('reg.exe', 参数, { encoding: 'utf8', windowsHide: true, timeout: 30000 });
+    const 注册表根 = (名: string): string => {
+      const 上 = 名.toUpperCase();
+      if (上 === 'HKLM' || 上 === 'HKEY_LOCAL_MACHINE') return 'HKLM';
+      if (上 === 'HKCU' || 上 === 'HKEY_CURRENT_USER') return 'HKCU';
+      if (上 === 'HKCR' || 上 === 'HKEY_CLASSES_ROOT') return 'HKCR';
+      if (上 === 'HKU' || 上 === 'HKEY_USERS') return 'HKU';
+      return '';
+    };
+    const 注册表路径 = (args: Zy值[]): string => {
+      const 根 = 注册表根(转为文本(args[0] ?? ''));
+      const 子 = 转为文本(args[1] ?? '');
+      if (!根 || !子) return '';
+      return 根 + '\\' + 子;
+    };
+    const 注册表输出 = (结果: ReturnType<typeof 运行注册表>): string => (结果.stdout || '') + (结果.stderr || '');
+    const 解析注册表值 = (行: string): Zy值 => {
+      const m = 行.match(/\s{2,}(REG_[A-Z_]+)\s{2,}(.*)$/);
+      if (!m) return null;
+      const 类型 = m[1];
+      const 原文 = m[2].trim();
+      if (类型 === 'REG_DWORD') return Number.parseInt(原文, 16);
+      if (类型 === 'REG_QWORD') return Number.parseInt(原文, 16);
+      return 原文;
+    };
+
+    定义('环境变量', (args) => process.env[转为文本(args[0] ?? '')] ?? null);
+    定义('设置环境变量', (args) => {
+      const 名 = 转为文本(args[0] ?? '');
+      if (!名) return false;
+      process.env[名] = 转为文本(args[1] ?? '');
+      return true;
+    });
+    定义('删除环境变量', (args) => {
+      const 名 = 转为文本(args[0] ?? '');
+      if (!名 || process.env[名] === undefined) return false;
+      delete process.env[名];
+      return true;
+    });
+    定义('当前目录', () => process.cwd());
+    定义('设置当前目录', (args) => {
+      try { process.chdir(路径值(args[0])); return true; } catch { return false; }
+    });
+    定义('文件存在', (args) => {
+      try { return fs.statSync(路径值(args[0])).isFile(); } catch { return false; }
+    });
+    定义('目录存在', (args) => {
+      try { return fs.statSync(路径值(args[0])).isDirectory(); } catch { return false; }
+    });
+    定义('文件大小', (args) => {
+      try { return fs.statSync(路径值(args[0])).size; } catch { return -1; }
+    });
+    定义('创建目录', (args) => {
+      try { fs.mkdirSync(路径值(args[0]), { recursive: true }); return true; } catch { return false; }
+    });
+    定义('删除文件', (args) => {
+      try { fs.unlinkSync(路径值(args[0])); return true; } catch { return false; }
+    });
+    定义('删除目录', (args) => {
+      try { fs.rmdirSync(路径值(args[0])); return true; } catch { return false; }
+    });
+    定义('复制文件', (args) => {
+      const 源 = 路径值(args[0]);
+      const 目标 = 路径值(args[1]);
+      const 覆盖 = args.length > 2 ? 真值(args[2]) : false;
+      try {
+        if (!覆盖 && fs.existsSync(目标)) return false;
+        fs.copyFileSync(源, 目标);
+        return true;
+      } catch { return false; }
+    });
+    定义('移动文件', (args) => {
+      const 源 = 路径值(args[0]);
+      const 目标 = 路径值(args[1]);
+      const 覆盖 = args.length > 2 ? 真值(args[2]) : false;
+      try {
+        if (!覆盖 && fs.existsSync(目标)) return false;
+        fs.renameSync(源, 目标);
+        return true;
+      } catch { return false; }
+    });
+    定义('目录列表', (args) => {
+      const 目录 = 路径值(args[0]);
+      try {
+        return fs.readdirSync(目录, { withFileTypes: true }).map((项) => {
+          const 完整 = path.join(目录, 项.name);
+          let 大小 = 0;
+          let 修改时间 = 0;
+          try { const st = fs.statSync(完整); 大小 = st.size; 修改时间 = st.mtimeMs; } catch { /* 忽略 */ }
+          return 新建字典({ 名称: 项.name, 路径: 完整, 是否目录: 项.isDirectory(), 大小, 修改时间 });
+        });
+      } catch { return null; }
+    });
+    定义('绝对路径', (args) => {
+      try { return path.resolve(路径值(args[0])); } catch { return null; }
+    });
+    定义('路径连接', (args) => path.join(...args.map((x) => 转为文本(x ?? ''))));
+    定义('临时目录', () => os.tmpdir());
+    定义('当前进程号', () => process.pid);
+    定义('可执行文件路径', () => process.execPath);
+    定义('命令行参数', () => process.argv.slice(2));
+    定义('启动进程', (args) => {
+      const 程序 = 路径值(args[0]);
+      const 参数 = Array.isArray(args[1]) ? args[1].map((x) => 转为文本(x)) : [];
+      const 工作目录 = args.length > 2 && args[2] !== null ? 路径值(args[2]) : undefined;
+      try {
+        const 子 = spawn(程序, 参数, { cwd: 工作目录, detached: true, stdio: 'ignore', windowsHide: true });
+        子.unref();
+        return 子.pid ?? -1;
+      } catch { return -1; }
+    });
+    定义('运行进程', (args) => {
+      const 程序 = 路径值(args[0]);
+      const 参数 = Array.isArray(args[1]) ? args[1].map((x) => 转为文本(x)) : [];
+      const 工作目录 = args.length > 2 && args[2] !== null ? 路径值(args[2]) : undefined;
+      const 等待 = args.length > 3 && args[3] !== null ? Math.max(1, Number(args[3])) : undefined;
+      const 结果 = spawnSync(程序, 参数, { cwd: 工作目录, timeout: 等待, encoding: 'utf8', windowsHide: true });
+      const 超时 = Boolean(结果.error && (结果.error as NodeJS.ErrnoException).code === 'ETIMEDOUT');
+      return 新建字典({ 进程号: 结果.pid ?? -1, 退出码: 结果.status ?? -1, 已超时: 超时 });
+    });
+    定义('结束进程', (args) => {
+      const pid = Number(args[0] ?? -1);
+      if (!Number.isInteger(pid) || pid <= 0) return false;
+      const 结果 = spawnSync('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+      return 结果.status === 0;
+    });
+    定义('进程存在', (args) => {
+      const pid = Number(args[0] ?? -1);
+      if (!Number.isInteger(pid) || pid <= 0) return false;
+      try { process.kill(pid, 0); return true; } catch { return false; }
+    });
+    定义('睡眠', (args) => {
+      const 毫秒 = Math.max(0, Number(args[0] ?? 0));
+      const 截止 = Date.now() + 毫秒;
+      while (Date.now() < 截止) { /* 同步等待 */ }
+      return null;
+    });
+    定义('电脑名', () => os.hostname());
+    定义('用户名', () => { try { return os.userInfo().username; } catch { return null; } });
+    定义('系统目录', () => path.join(process.env.SystemRoot || 'C:\\Windows', 'System32'));
+    定义('Windows目录', () => process.env.SystemRoot || process.env.windir || 'C:\\Windows');
+    定义('系统信息', () => {
+      const 发行 = os.release().split('.');
+      return 新建字典({
+        系统版本: 'Windows',
+        版本号: Number(发行[0] || 0) * 100 + Number(发行[1] || 0),
+        构建号: Number(发行[2] || 0),
+        处理器数: os.cpus().length,
+        架构: os.arch(),
+        电脑名: os.hostname(),
+        用户名: (() => { try { return os.userInfo().username; } catch { return ''; } })(),
+      });
+    });
+    定义('内存信息', () => 新建字典({
+      物理总量: os.totalmem(), 物理可用: os.freemem(), 虚拟总量: os.totalmem(), 虚拟可用: os.freemem(),
+    }));
+    定义('磁盘空间', (args) => {
+      try {
+        const st = fs.statfsSync(路径值(args[0]));
+        return 新建字典({ 总字节: Number(st.blocks) * Number(st.bsize), 可用字节: Number(st.bavail) * Number(st.bsize), 剩余字节: Number(st.bfree) * Number(st.bsize) });
+      } catch { return null; }
+    });
+    定义('系统时间', () => {
+      const d = new Date();
+      return 新建字典({
+        年: d.getFullYear(), 月: d.getMonth() + 1, 日: d.getDate(),
+        时: d.getHours(), 分: d.getMinutes(), 秒: d.getSeconds(),
+        毫秒: d.getMilliseconds(), 星期: d.getDay(),
+      });
+    });
+    定义('注册表读取', (args) => {
+      const 路径 = 注册表路径(args);
+      const 名 = 转为文本(args[2] ?? '');
+      if (!路径) return null;
+      const 结果 = 运行注册表(['query', 路径, 名 ? '/v' : '/ve', ...(名 ? [名] : [])]);
+      if (结果.status !== 0) return null;
+      for (const 行 of 注册表输出(结果).split(/\r?\n/)) {
+        if (/REG_[A-Z_]+/.test(行)) return 解析注册表值(行);
+      }
+      return null;
+    });
+    定义('注册表写入', (args) => {
+      const 路径 = 注册表路径(args);
+      const 名 = 转为文本(args[2] ?? '');
+      if (!路径 || !名) return false;
+      const 值 = args[3] ?? '';
+      const 参数 = ['add', 路径, 名 ? '/v' : '/ve', ...(名 ? [名] : [])];
+      if (typeof 值 === 'number' && Number.isInteger(值)) 参数.push('/t', 'REG_DWORD', '/d', String(值));
+      else 参数.push('/t', 'REG_SZ', '/d', 转为文本(值));
+      参数.push('/f');
+      return 运行注册表(参数).status === 0;
+    });
+    定义('注册表删除值', (args) => {
+      const 路径 = 注册表路径(args);
+      const 名 = 转为文本(args[2] ?? '');
+      if (!路径 || !名) return false;
+      return 运行注册表(['delete', 路径, '/v', 名, '/f']).status === 0;
+    });
+    定义('注册表删除键', (args) => {
+      const 路径 = 注册表路径(args);
+      if (!路径) return false;
+      return 运行注册表(['delete', 路径, '/f']).status === 0;
+    });
+    定义('注册表键列表', (args) => {
+      const 路径 = 注册表路径(args);
+      if (!路径) return [];
+      const 结果 = 运行注册表(['query', 路径]);
+      if (结果.status !== 0) return [];
+      return 注册表输出(结果).split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter((s) => s && !s.startsWith('HKEY_') && !/REG_[A-Z_]+/.test(s));
+    });
+    定义('注册表值列表', (args) => {
+      const 路径 = 注册表路径(args);
+      if (!路径) return 新建字典({});
+      const 结果 = 运行注册表(['query', 路径]);
+      if (结果.status !== 0) return 新建字典({});
+      const 出 = new Map<string, Zy值>();
+      for (const 行 of 注册表输出(结果).split(/\r?\n/)) {
+        if (!/REG_[A-Z_]+/.test(行)) continue;
+        const 名 = (行.trim().split(/\s{2,}/)[0] || '').replace(/^\(默认\)$/, '');
+        出.set(名, 解析注册表值(行));
+      }
+      return new ZyDict(出);
+    });
+    定义('系统错误码', () => 0);
+    定义('系统错误信息', (args) => {
+      try { return os.constants.errno[Number(args[0] ?? 0)] ? '错误码 ' + 转为文本(args[0]) : ''; } catch { return ''; }
+    });
   }
 
-  /** 运行整个程序 */
-  运行(程序: 程序): Zy值 {
-    const env = new 环境(this.global);
+  /** 运行整个程序；传入 目标环境 时，程序在该环境中执行（用于导入模块） */
+  运行(程序: 程序, 目标环境?: 环境): Zy值 {
+    const env = 目标环境 ?? new 环境(this.global);
     try {
       for (const st of 程序.statements) this.执行语句(st, env);
     } catch (e) {
@@ -232,6 +688,73 @@ export class 解释器 {
       case '赋值目标': {
         const v = this.求值(st.value, env);
         this.赋值到目标(st.target, v, env);
+        break;
+      }
+      /* ---------------- 0.2 新增 ---------------- */
+      case '复合赋值': {
+        const 旧 = env.get(st.name);
+        const 右 = this.求值(st.value, env);
+        const 新 = this.二元运算(st.op, 旧, 右, st.line, st.col);
+        env.set(st.name, 新);
+        break;
+      }
+      case '自增自减': {
+        const 旧 = env.get(st.name);
+        if (!是数字(旧)) throw 运行时错误('「自增/自减」只能用于数字变量', '', st.line, st.col);
+        env.set(st.name, 旧 + st.delta);
+        break;
+      }
+      case '对于': {
+        const 循环环境 = new 环境(env);
+        if (st.init) this.执行语句(st.init, 循环环境);
+        this.loopDepth++;
+        try {
+          for (;;) {
+            if (st.cond && !真值(this.求值(st.cond, 循环环境))) break;
+            try { this.执行块(st.body, 循环环境); }
+            catch (e) {
+              if (e instanceof 继续信号) { /* 继续执行 update */ }
+              else if (e instanceof 跳出信号) break;
+              else throw e;
+            }
+            if (st.update) this.执行语句(st.update, 循环环境);
+          }
+        } finally { this.loopDepth--; }
+        break;
+      }
+      case '重复': {
+        this.loopDepth++;
+        try {
+          for (;;) {
+            try { this.执行块(st.body, env); }
+            catch (e) {
+              if (e instanceof 继续信号) { /* 继续检查条件 */ }
+              else if (e instanceof 跳出信号) break;
+              else throw e;
+            }
+            if (真值(this.求值(st.until, env))) break;
+          }
+        } finally { this.loopDepth--; }
+        break;
+      }
+      case '选择': {
+        const 目标 = this.求值(st.value, env);
+        let 命中 = false;
+        for (const cs of st.cases) {
+          if (深度相等(目标, this.求值(cs.value, env))) {
+            this.执行块(cs.body, env);
+            命中 = true;
+            break;
+          }
+        }
+        if (!命中 && st.defaultBody) this.执行块(st.defaultBody, env);
+        break;
+      }
+      case '断言': {
+        if (!真值(this.求值(st.cond, env))) {
+          const 消息 = st.message ? 转为文本(this.求值(st.message, env)) : '断言失败';
+          throw 运行时错误(消息, '检查断言条件是否应当成立', st.line, st.col);
+        }
         break;
       }
       case '返回': throw new 返回信号(st.value ? this.求值(st.value, env) : null);
@@ -343,8 +866,12 @@ export class 解释器 {
         break;
       }
       case '导入语句': {
-        // M4 里程碑实现导入；当前给出明确错误
-        throw 运行时错误('导入功能将在后续版本支持', '先去掉导入语句', st.line, st.col);
+        const 定义 = this.导入模块(st.path, st.alias, st.line, st.col);
+        const 名字 = st.alias ?? 取命名空间名(st.path);
+        const 命名空间 = new ZyDict(new Map());
+        for (const [k, v] of 定义) 命名空间.map.set(k, v);
+        env.define(名字, 命名空间);
+        break;
       }
       case '类定义': {
         // M4 里程碑实现类；当前给出明确错误
@@ -471,9 +998,14 @@ export class 解释器 {
           if (!是数字(v)) throw 运行时错误('取负只支持数字', '', e.line, e.col);
           return -v;
         }
+        if (e.op === '位非') {
+          if (!是数字(v)) throw 运行时错误('「位非」只支持数字', '', e.line, e.col);
+          return ~v;
+        }
         return !真值(v);
       }
       case '二元': return this.二元(e, env);
+      case '三元': return 真值(this.求值(e.cond, env)) ? this.求值(e.then, env) : this.求值(e.else, env);
       default: {
         const never: never = e as never;
         throw 运行时错误('不支持的表达式种类：' + String((never as { kind?: string }).kind), '', e.line, e.col);
@@ -484,7 +1016,13 @@ export class 解释器 {
   private 二元(e: { op: string; left: 表达式; right: 表达式; line: number; col: number }, env: 环境): Zy值 {
     const l = this.求值(e.left, env);
     const r = this.求值(e.right, env);
-    switch (e.op) {
+    return this.二元运算(e.op, l, r, e.line, e.col);
+  }
+
+  /** 二元运算（供 二元 表达式与复合赋值共用） */
+  private 二元运算(op: string, l: Zy值, r: Zy值, line: number, col: number): Zy值 {
+    const e = { line, col };
+    switch (op) {
       case '加':
         if (是数字(l) && 是数字(r)) return l + r;
         if (Array.isArray(l) && Array.isArray(r)) return [...l, ...r];
@@ -501,6 +1039,14 @@ export class 解释器 {
       case '取余':
         if (是数字(l) && 是数字(r)) return l % r;
         throw 运行时错误('「取余」只支持数字', '', e.line, e.col);
+      case '位且': case '位或': case '位异或': case '左移': case '右移': {
+        if (!是数字(l) || !是数字(r)) throw 运行时错误('「' + op + '」只支持数字', '', e.line, e.col);
+        if (op === '位且') return l & r;
+        if (op === '位或') return l | r;
+        if (op === '位异或') return l ^ r;
+        if (op === '左移') return l << r;
+        return l >> r;
+      }
       case '等于': return 深度相等(l, r);
       case '不等于': return !深度相等(l, r);
       case '小于':
@@ -521,7 +1067,14 @@ export class 解释器 {
         throw 运行时错误('「大于等于」只支持数字或文本', '', e.line, e.col);
       case '且': return 真值(l) && 真值(r);
       case '或': return 真值(l) || 真值(r);
-      default: throw 运行时错误('未知运算符：' + e.op, '', e.line, e.col);
+      case '属于': {
+        // 值 属于 列表 / 字典（键）/ 文本（子串）
+        if (Array.isArray(r)) return r.some((x) => 深度相等(x, l));
+        if (r instanceof ZyDict) return r.map.has(转为文本(l));
+        if (是文本(r)) return 是文本(l) && r.includes(l);
+        throw 运行时错误('「属于」的右侧必须是列表、字典或文本', '', e.line, e.col);
+      }
+      default: throw 运行时错误('未知运算符：' + op, '', e.line, e.col);
     }
   }
 
@@ -557,5 +1110,5 @@ export class 解释器 {
 export function 运行源码(src: string, opts: 运行选项 = {}, sourcePath: string | null = null): Zy值 {
   const toks = tokenize(src, sourcePath);
   const 程序 = parseProgram(toks, sourcePath);
-  return new 解释器(opts).运行(程序);
+  return new 解释器({ ...opts, sourcePath }).运行(程序);
 }

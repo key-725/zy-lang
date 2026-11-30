@@ -84,11 +84,12 @@ function 生成表达式(e: 表达式): string {
 
     case "字典": {
       if (e.entries.length === 0) return "zy_dict_val(zy_dict_new())";
-      const 部分: string[] = [];
+      const 对: string[] = [];
       for (const kv of e.entries) {
-        部分.push("zy_dict_set(__d, zy_to_text(" + 生成表达式(kv.key) + "), " + 生成表达式(kv.value) + ")");
+        对.push(生成表达式(kv.key));
+        对.push(生成表达式(kv.value));
       }
-      return "zy_dict_of(" + e.entries.length + ", (ZyVal[]){" + 部分.map(x => "zy_null()").join(", ") + "})";
+      return "zy_dict_of_pairs(" + e.entries.length + ", (ZyVal[]){" + 对.join(", ") + "})";
     }
 
     case "一元":
@@ -112,9 +113,12 @@ function 生成表达式(e: 表达式): string {
         case "大于等于": return "zy_bool(zy_cmp(" + 左 + ", " + 右 + ", \"ge\") >= 0)";
         case "且": return "zy_bool(zy_truthy(" + 左 + ") && zy_truthy(" + 右 + "))";
         case "或": return "zy_bool(zy_truthy(" + 左 + ") || zy_truthy(" + 右 + "))";
+        case "属于": return "zy_bool(zy_in(" + 左 + ", " + 右 + "))";
       }
       return "zy_null()";
     }
+
+    case "三元": return "(zy_truthy(" + 生成表达式(e.cond) + ") ? " + 生成表达式(e.then) + " : " + 生成表达式(e.else) + ")";
 
     case "索引":
       return "zy_index(" + 生成表达式(e.obj) + ", " + 生成表达式(e.index) + ", " + e.line + ")";
@@ -148,6 +152,88 @@ function 生成调用(e: { callee: 表达式; args: 表达式[] }): string {
       case "数字": return "zy_numof(" + n + ", " + 实参串 + ")";
       case "读取文本": return "zy_read_text(" + n + ", " + 实参串 + ")";
       case "写入文本": return "zy_write_text(" + n + ", " + 实参串 + ")";
+      /* ---- 0.2 新增 ---- */
+      case "分割": return "zy_split(" + n + ", " + 实参串 + ")";
+      case "连接": return "zy_join(" + n + ", " + 实参串 + ")";
+      case "替换": return "zy_replace(" + n + ", " + 实参串 + ")";
+      case "包含": return "zy_str_contains(" + n + ", " + 实参串 + ")";
+      case "开头是": return "zy_starts_with(" + n + ", " + 实参串 + ")";
+      case "结尾是": return "zy_ends_with(" + n + ", " + 实参串 + ")";
+      case "转大写": return "zy_upper(" + n + ", " + 实参串 + ")";
+      case "转小写": return "zy_lower(" + n + ", " + 实参串 + ")";
+      case "去空白": return "zy_trim(" + n + ", " + 实参串 + ")";
+      case "子文本": return "zy_substr(" + n + ", " + 实参串 + ")";
+      case "查找": return "zy_find(" + n + ", " + 实参串 + ")";
+      case "重复文本": return "zy_repeat(" + n + ", " + 实参串 + ")";
+      case "填充": return "zy_pad(" + n + ", " + 实参串 + ")";
+      case "字符": return "zy_chr(" + n + ", " + 实参串 + ")";
+      case "码点": return "zy_ord(" + n + ", " + 实参串 + ")";
+      case "追加": return "zy_list_append_multi(" + n + ", " + 实参串 + ")";
+      case "插入": return "zy_list_insert(" + n + ", " + 实参串 + ")";
+      case "移除": return "zy_list_remove(" + n + ", " + 实参串 + ")";
+      case "排序": return "zy_list_sort(" + n + ", " + 实参串 + ")";
+      case "反转": return "zy_list_reverse(" + n + ", " + 实参串 + ")";
+      case "切片": return "zy_list_slice(" + n + ", " + 实参串 + ")";
+      case "索引": return "zy_list_index(" + n + ", " + 实参串 + ")";
+      case "含有": return "zy_list_contains(" + n + ", " + 实参串 + ")";
+      case "键": return "zy_dict_keys(" + n + ", " + 实参串 + ")";
+      case "值": return "zy_dict_values(" + n + ", " + 实参串 + ")";
+      case "有键": return "zy_dict_has(" + n + ", " + 实参串 + ")";
+      case "删除键": return "zy_dict_del(" + n + ", " + 实参串 + ")";
+      case "平方根": return "zy_sqrt(" + n + ", " + 实参串 + ")";
+      case "次方": return "zy_pow(" + n + ", " + 实参串 + ")";
+      case "取整": return "zy_round(" + n + ", " + 实参串 + ")";
+      case "向下取整": return "zy_floor(" + n + ", " + 实参串 + ")";
+      case "向上取整": return "zy_ceil(" + n + ", " + 实参串 + ")";
+      case "随机数": return "zy_random(" + n + ", " + 实参串 + ")";
+      case "随机整数": return "zy_randint(" + n + ", " + 实参串 + ")";
+      case "圆周率": return "zy_pi(" + n + ", " + 实参串 + ")";
+      case "对数": return "zy_log(" + n + ", " + 实参串 + ")";
+      case "断言": return "zy_assert(" + n + ", " + 实参串 + ")";
+      case "克隆": return "zy_clone(" + n + ", " + 实参串 + ")";
+      case "取模": return "zy_modpos(" + n + ", " + 实参串 + ")";
+      /* ---- 0.3 原生系统 API ---- */
+      case "环境变量": return "zy_sys_env_get(" + n + ", " + 实参串 + ")";
+      case "设置环境变量": return "zy_sys_env_set(" + n + ", " + 实参串 + ")";
+      case "删除环境变量": return "zy_sys_env_del(" + n + ", " + 实参串 + ")";
+      case "当前目录": return "zy_sys_cwd(" + n + ", " + 实参串 + ")";
+      case "设置当前目录": return "zy_sys_set_cwd(" + n + ", " + 实参串 + ")";
+      case "文件存在": return "zy_sys_file_exists(" + n + ", " + 实参串 + ")";
+      case "目录存在": return "zy_sys_dir_exists(" + n + ", " + 实参串 + ")";
+      case "文件大小": return "zy_sys_file_size(" + n + ", " + 实参串 + ")";
+      case "创建目录": return "zy_sys_mkdir(" + n + ", " + 实参串 + ")";
+      case "删除文件": return "zy_sys_delete_file(" + n + ", " + 实参串 + ")";
+      case "删除目录": return "zy_sys_delete_dir(" + n + ", " + 实参串 + ")";
+      case "复制文件": return "zy_sys_copy_file(" + n + ", " + 实参串 + ")";
+      case "移动文件": return "zy_sys_move_file(" + n + ", " + 实参串 + ")";
+      case "目录列表": return "zy_sys_dir_list(" + n + ", " + 实参串 + ")";
+      case "绝对路径": return "zy_sys_abs_path(" + n + ", " + 实参串 + ")";
+      case "路径连接": return "zy_sys_path_join(" + n + ", " + 实参串 + ")";
+      case "临时目录": return "zy_sys_temp_dir(" + n + ", " + 实参串 + ")";
+      case "当前进程号": return "zy_sys_pid(" + n + ", " + 实参串 + ")";
+      case "可执行文件路径": return "zy_sys_exec_path(" + n + ", " + 实参串 + ")";
+      case "命令行参数": return "zy_sys_args(" + n + ", " + 实参串 + ")";
+      case "启动进程": return "zy_sys_start_process(" + n + ", " + 实参串 + ")";
+      case "运行进程": return "zy_sys_run_process(" + n + ", " + 实参串 + ")";
+      case "结束进程": return "zy_sys_end_process(" + n + ", " + 实参串 + ")";
+      case "进程存在": return "zy_sys_process_exists(" + n + ", " + 实参串 + ")";
+      case "睡眠": return "zy_sys_sleep(" + n + ", " + 实参串 + ")";
+      case "电脑名": return "zy_sys_computer_name(" + n + ", " + 实参串 + ")";
+      case "用户名": return "zy_sys_user_name(" + n + ", " + 实参串 + ")";
+      case "系统目录": return "zy_sys_system_dir(" + n + ", " + 实参串 + ")";
+      case "Windows目录": return "zy_sys_windows_dir(" + n + ", " + 实参串 + ")";
+      case "系统信息": return "zy_sys_system_info(" + n + ", " + 实参串 + ")";
+      case "内存信息": return "zy_sys_memory_info(" + n + ", " + 实参串 + ")";
+      case "磁盘空间": return "zy_sys_disk_space(" + n + ", " + 实参串 + ")";
+      case "系统时间": return "zy_sys_time(" + n + ", " + 实参串 + ")";
+      case "注册表读取": return "zy_sys_reg_read(" + n + ", " + 实参串 + ")";
+      case "注册表写入": return "zy_sys_reg_write(" + n + ", " + 实参串 + ")";
+      case "注册表删除值": return "zy_sys_reg_delete_value(" + n + ", " + 实参串 + ")";
+      case "注册表删除键": return "zy_sys_reg_delete_key(" + n + ", " + 实参串 + ")";
+      case "注册表键列表": return "zy_sys_reg_keys(" + n + ", " + 实参串 + ")";
+      case "注册表值列表": return "zy_sys_reg_values(" + n + ", " + 实参串 + ")";
+      case "系统错误码": return "zy_sys_error_code(" + n + ", " + 实参串 + ")";
+      case "系统错误信息": return "zy_sys_error_message(" + n + ", " + 实参串 + ")";
     }
     /* 用户函数 */
     if (函数表.has(名)) {
@@ -255,6 +341,63 @@ function 生成语句(st, 缩进) {
       return 行;
     }
 
+    /* ---------------- 0.2 新增 ---------------- */
+    case '复合赋值': {
+      const 名 = C名(st.name);
+      const 右 = 生成表达式(st.value);
+      const 运算: Record<string, string> = {
+        '加': 'zy_add', '减': 'zy_sub', '乘': 'zy_mul', '除': 'zy_div', '取余': 'zy_mod',
+      };
+      const fn = 运算[st.op] ?? 'zy_add';
+      return [pad + 名 + ' = ' + fn + '(' + 名 + ', ' + 右 + ');'];
+    }
+    case '自增自减': {
+      const 名 = C名(st.name);
+      return [pad + 名 + ' = zy_add(' + 名 + ', zy_num(' + (st.delta > 0 ? '1.0' : '-1.0') + '));'];
+    }
+    case '对于': {
+      const 行: string[] = [];
+      行.push(pad + '{');
+      if (st.init) for (const l of 生成语句(st.init, 缩进 + 1)) 行.push(l);
+      行.push(pad + '    for (;;) {');
+      if (st.cond) 行.push(pad + '        if (!zy_truthy(' + 生成表达式(st.cond) + ')) break;');
+      for (const s of st.body) for (const l of 生成语句(s, 缩进 + 2)) 行.push(l);
+      if (st.update) for (const l of 生成语句(st.update, 缩进 + 2)) 行.push(l);
+      行.push(pad + '    }');
+      行.push(pad + '}');
+      return 行;
+    }
+    case '重复': {
+      const 行: string[] = [];
+      行.push(pad + 'for (;;) {');
+      for (const s of st.body) for (const l of 生成语句(s, 缩进 + 1)) 行.push(l);
+      行.push(pad + '    if (zy_truthy(' + 生成表达式(st.until) + ')) break;');
+      行.push(pad + '}');
+      return 行;
+    }
+    case '选择': {
+      const 行: string[] = [];
+      const 值 = 新临时('sel');
+      行.push(pad + '{');
+      行.push(pad + '    ZyVal ' + 值 + ' = ' + 生成表达式(st.value) + ';');
+      st.cases.forEach((cs, i) => {
+        行.push(pad + '    ' + (i === 0 ? 'if' : 'else if') + ' (zy_eq(' + 值 + ', ' + 生成表达式(cs.value) + ')) {');
+        for (const s of cs.body) for (const l of 生成语句(s, 缩进 + 2)) 行.push(l);
+        行.push(pad + '    }');
+      });
+      if (st.defaultBody) {
+        行.push(pad + '    else {');
+        for (const s of st.defaultBody) for (const l of 生成语句(s, 缩进 + 2)) 行.push(l);
+        行.push(pad + '    }');
+      }
+      行.push(pad + '}');
+      return 行;
+    }
+    case '断言': {
+      const 条件 = 生成表达式(st.cond);
+      const 消息 = st.message ? 生成表达式(st.message) : 'zy_str("断言失败")';
+      return [pad + 'if (!zy_truthy(' + 条件 + ')) zy_throw(' + 消息 + ');'];
+    }
     case '函数定义': return [];
 
     case '返回': {
