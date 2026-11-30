@@ -10,3 +10,4 @@ tmp/
 *.pfx
 *.pvk
 tools/certs/
+*.res
