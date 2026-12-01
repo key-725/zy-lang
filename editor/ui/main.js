@@ -51,7 +51,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const { spawn } = require('node:child_process');
 
-const APP_VERSION = '0.3.0';
+const APP_VERSION = '0.4.0';
 
 let win = null;
 let dirty = false;
@@ -196,7 +196,7 @@ async function uiSelftest(reportPath) {
       kw = await execJs('window.__zyTest.keywordCount()');
       bi = await execJs('window.__zyTest.builtinCount()');
     } catch (_e) { /* ignore */ }
-    add('langdef 已加载（关键字 36 / 内建 92）', kw === 36 && bi === 92, 'kw=' + kw + ' bi=' + bi);
+    add('langdef 已加载（关键字 37 / 内建 92）', kw === 37 && bi === 92, 'kw=' + kw + ' bi=' + bi);
 
     let compileStaticOk = false;
     let compileDynOk = false;

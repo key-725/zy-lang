@@ -16,8 +16,8 @@
 #include <wchar.h>
 
 #define APP_NAME  L"中语编辑器"
-#define APP_VER   L"0.3.0"
-#define APP_VER_A "0.3.0"
+#define APP_VER   L"0.4.0"
+#define APP_VER_A "0.4.0"
 #define WM_APP_RUN_DONE (WM_APP + 1)
 #define OUT_CAP 131072
 

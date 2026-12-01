@@ -215,6 +215,12 @@
       "kind": "Keyword",
       "detail": "关键字",
       "insertText": "断言 "
+    },
+    {
+      "label": "结束",
+      "kind": "Keyword",
+      "detail": "关键字",
+      "insertText": "结束 "
     }
   ],
   "builtins": [

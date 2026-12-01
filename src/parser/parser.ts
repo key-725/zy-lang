@@ -92,26 +92,99 @@ class Parser {
   /** 解析一段语句，直到文件结束或反缩进。
    *  同行块：调用时 cur 不是 换行/反缩进/文件结束 → 冒号后同行已有内容，
    *  则只解析一条语句（块到行尾结束）。 */
+  /**
+   * 解析一段语句。
+   *
+   * 0.4 起块有两种等价写法：
+   *   1) 显式闭合：`如果 条件： … 结束`  —— 缩进完全不影响语义，可随意排版；
+   *   2) 兼容旧式：冒号后换行 + 更深缩进，遇到反缩进即块结束（v0.3 及更早写法）。
+   * 只要出现 `结束` 就按显式闭合处理，因此新代码无需任何缩进。
+   */
+  /** 当前处于几个「显式闭合（结束）」块内；>0 时缩进 token 一律跳过。 */
+  private 显式深度 = 0;
+
+  /**
+   * 解析一段语句。
+   *
+   * 0.4 起块支持两种写法：
+   *   1) 显式闭合：`如果 条件： … 结束` —— 缩进不影响语义，可任意排版；
+   *   2) 兼容旧式：冒号后换行 + 更深缩进，遇反缩进即块结束（v0.3 及更早写法）。
+   */
   private parseBlock(topLevel: boolean): 语句[] {
     const stmts: 语句[] = [];
-    // 同行块：冒号后同行已有内容（cur 不是 换行/缩进/反缩进/文件结束）
-    if (!topLevel && !this.is('换行') && !this.is('缩进') && !this.is('反缩进') && !this.is('文件结束')) {
+    if (topLevel) {
+      for (;;) {
+        while (this.is('换行')) this.adv();
+        if (this.is('文件结束')) break;
+        if (this.is('关键字', '结束')) {
+          this.err('多余的「结束」：没有需要闭合的块', '请删除多余的 结束，或检查块结构是否配对', this.cur);
+        }
+        /* 顶层不消费缩进 token：它们属于内层块的边界，必须留给 parseBlock 判断。 */
+        stmts.push(this.parseStatement());
+      }
+      return stmts;
+    }
+
+    // 同行块：冒号后同行还有内容
+    if (!this.is('换行') && !this.is('缩进') && !this.is('反缩进') && !this.is('关键字', '结束') && !this.is('文件结束')) {
       stmts.push(this.parseStatement());
       return stmts;
     }
-    // 消费换行与块起始缩进
+
     while (this.is('换行')) this.adv();
-    if (!topLevel && this.is('缩进')) this.adv();
+
+    // 先探测本块是否使用「结束」显式闭合：向后找同层第一个块终止符。
+    const 用显式 = this.块使用结束();
+
+    if (用显式) {
+      this.显式深度++;
+      try {
+        for (;;) {
+          while (this.is('换行') || this.is('缩进') || this.is('反缩进')) this.adv();
+          if (this.is('文件结束')) break;
+          if (this.is('关键字', '结束')) { this.adv(); break; }
+          stmts.push(this.parseStatement());
+        }
+      } finally {
+        this.显式深度--;
+      }
+      return stmts;
+    }
+
+    // 兼容模式：旧式缩进块
+    if (this.is('缩进')) this.adv();
     for (;;) {
       while (this.is('换行')) this.adv();
       if (this.is('文件结束')) break;
-      if (!topLevel && this.is('反缩进')) break;
-      if (topLevel && this.is('反缩进')) {
-        this.err('多余的缩进取消（反缩进）出现在顶层', '请检查括号或缩进是否配对', this.cur);
-      }
+      if (this.is('反缩进')) break;
+      if (this.is('关键字', '结束')) { this.adv(); break; }
       stmts.push(this.parseStatement());
     }
     return stmts;
+  }
+
+  /**
+   * 预扫描：本块是以「结束」闭合，还是旧式缩进闭合。
+   *
+   * 只判断**本块自身层级**：进入内层缩进后整段跳过（内层的 结束 属于内层），
+   * 遇到「同层的 结束」即显式块；遇到「反缩进回到父层」或文件结束即旧式块。
+   * 这样 0.3 及更早的纯缩进文件不会被误判。
+   */
+  private 块使用结束(): boolean {
+    let 深度 = 0;
+    for (let i = this.pos; i < this.toks.length; i++) {
+      const t = this.toks[i];
+      if (t.kind === '缩进') { 深度++; continue; }
+      if (t.kind === '反缩进') {
+        if (深度 === 0) return false;   // 回到父层：本块已由缩进闭合
+        深度--;
+        continue;
+      }
+      if (t.kind === '文件结束') return false;
+      // 只有本层（深度 0）的 结束 才是本块的闭合符
+      if (深度 === 0 && t.kind === '关键字' && t.value === '结束') return true;
+    }
+    return false;
   }
 
   /** 预扫描：当前是否是以「标识符」开头的赋值目标链 + 赋值等号 */
@@ -239,18 +312,18 @@ class Parser {
         const cond = this.parseExpression();
         this.eat('标点', ':');
         const body = this.parseBlock(false);
-        // 消费块结束的反缩进，以便看到同层级的 否则/否则如果
-        if (this.is('反缩进')) this.adv();
+        // 消费块结束标记，以便看到同层级的 否则/否则如果
+        this.块后跳过空白();
         const branches = [{ cond, body }];
         let elseBody: 语句[] | null = null;
         for (;;) {
-          if (this.is('换行')) { this.adv(); continue; }
+          this.块后跳过空白();
           if (this.is('关键字', '否则如果')) {
             this.adv();
             const c2 = this.parseExpression();
             this.eat('标点', ':');
             const b2 = this.parseBlock(false);
-            this.吃反缩进();
+            this.块后跳过空白();
             branches.push({ cond: c2, body: b2 });
             continue;
           }
@@ -261,13 +334,13 @@ class Parser {
               const c2 = this.parseExpression();
               this.eat('标点', ':');
               const b2 = this.parseBlock(false);
-              this.吃反缩进();
+              this.块后跳过空白();
               branches.push({ cond: c2, body: b2 });
               continue;
             }
             this.eat('标点', ':');
             elseBody = this.parseBlock(false);
-            this.吃反缩进();
+            this.块后跳过空白();
             break;
           }
           break;
@@ -280,11 +353,11 @@ class Parser {
         const cond = this.parseExpression();
         this.eat('标点', ':');
         const body = this.parseBlock(false);
-        if (this.is('反缩进')) this.adv();
+        this.块后跳过空白();
         const branches = [{ cond: { kind: '一元', op: '非', operand: cond, line, col } as 表达式, body }];
         let elseBody: 语句[] | null = null;
         for (;;) {
-          if (this.is('换行')) { this.adv(); continue; }
+          this.块后跳过空白();
           if (this.is('关键字', '否则')) {
             this.adv();
             this.eat('标点', ':');
@@ -332,33 +405,32 @@ class Parser {
         this.adv();
         this.eat('标点', ':');
         const body = this.parseBlock(false);
-        if (this.is('反缩进')) this.adv();
-        for (;;) {
-          if (this.is('换行')) { this.adv(); continue; }
-          break;
-        }
+        this.块后跳过空白();
         this.eat('关键字', '直到');
         const until = this.parseExpression();
         this.eatLineEnd();
         return { kind: '重复', body, until, line, col };
       }
       case '选择': {
-        // 选择 值： 情况 值1： … 情况 值2： … 默认： …
+        // 选择 值：
+        //   情况 值1： … 结束
+        //   默认：    … 结束
+        // 每个分支各自用「结束」闭合（与旧式缩进写法兼容）。
         this.adv();
         const value = this.parseExpression();
         this.eat('标点', ':');
-        if (this.is('换行')) this.adv();
-        if (this.is('缩进')) this.adv();
+        this.块后跳过空白();
         const cases: { value: 表达式; body: 语句[] }[] = [];
         let defaultBody: 语句[] | null = null;
         for (;;) {
-          if (this.is('换行')) { this.adv(); continue; }
+          this.块后跳过空白();
+          if (this.is('关键字', '结束')) { this.adv(); break; }
           if (this.is('关键字', '情况')) {
             this.adv();
             const cv = this.parseExpression();
             this.eat('标点', ':');
             const cb = this.parseBlock(false);
-            this.吃反缩进();
+            this.块后跳过空白();
             cases.push({ value: cv, body: cb });
             continue;
           }
@@ -366,13 +438,11 @@ class Parser {
             this.adv();
             this.eat('标点', ':');
             defaultBody = this.parseBlock(false);
-            this.吃反缩进();
-            break;
+            this.块后跳过空白();
+            continue;
           }
           break;
         }
-        // 消费 选择 自身块的收尾反缩进
-        if (this.is('反缩进')) this.adv();
         return { kind: '选择', value, cases, defaultBody, line, col };
       }
       case '断言': {
@@ -467,17 +537,17 @@ class Parser {
         this.adv();
         this.eat('标点', ':');
         const body = this.parseBlock(false);
-        if (this.is('反缩进')) this.adv();
+        this.块后跳过空白();
         const handlers: { name: string; body: 语句[] }[] = [];
         let finallyBody: 语句[] | null = null;
         for (;;) {
-          if (this.is('换行')) { this.adv(); continue; }
+          this.块后跳过空白();
           if (this.is('关键字', '捕获')) {
             this.adv();
             const nameTok = this.eat('标识符');
             this.eat('标点', ':');
             const hb = this.parseBlock(false);
-            if (this.is('反缩进')) this.adv();
+            this.块后跳过空白();
             handlers.push({ name: String(nameTok.value), body: hb });
             continue;
           }
@@ -485,7 +555,7 @@ class Parser {
             this.adv();
             this.eat('标点', ':');
             finallyBody = this.parseBlock(false);
-            this.吃反缩进();
+            this.块后跳过空白();
             break;
           }
           break;
@@ -518,12 +588,37 @@ class Parser {
   /** 若当前是块结束的反缩进则消费（块语句收尾统一用） */
   private 吃反缩进() {
     if (this.is('反缩进')) this.adv();
+    // 显式闭合块内缩进不参与语义，一并跳过
+    while (this.is('缩进') || this.is('反缩进')) this.adv();
+  }
+
+  /**
+   * 块结束后的衔接清理：跳过换行与（显式块内的）缩进 token，
+   * 使 否则/否则如果/捕获/最后/直到/情况/默认 等子句能被正常识别。
+   */
+  private 块后跳过空白() {
+    /* 只跳过换行与「块自身收尾」的一个反缩进，绝不越过父层边界。 */
+    let 已吃反缩进 = false;
+    for (;;) {
+      if (this.is('换行')) { this.adv(); continue; }
+      if (this.is('缩进')) { this.adv(); continue; }
+      if (this.is('反缩进')) {
+        if (已吃反缩进) break;
+        已吃反缩进 = true;
+        this.adv();
+        continue;
+      }
+      break;
+    }
   }
 
   private eatLineEnd() {
+    // 显式块内缩进 token 无意义，先跳过
+    if (this.显式深度 > 0) while (this.is('缩进') || this.is('反缩进')) this.adv();
     if (this.is('换行')) { this.adv(); return; }
     if (this.is('文件结束')) return;
     if (this.is('反缩进')) return;
+    if (this.is('关键字', '结束')) return;
     this.err('语句结束处有多余内容', '请检查是否缺少换行或分号', this.cur);
   }
 

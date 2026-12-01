@@ -14,11 +14,11 @@ function 跑(源码: string): string {
 // ==================== 语言定义 ====================
 
 test('语言版本已升级到 0.2', () => {
-  assert.equal(LANG_VERSION, '0.3.0');
+  assert.equal(LANG_VERSION, '0.4.0');
 });
 
-test('关键字扩展到 36 个，含新增语法词', () => {
-  assert.equal(KEYWORDS.length, 36);
+test('关键字扩展到 37 个，含新增语法词', () => {
+  assert.equal(KEYWORDS.length, 37);
   for (const kw of ['对于', '至', '步长', '重复', '直到', '选择', '情况', '默认', '除非', '断言']) {
     assert.ok((KEYWORDS as readonly string[]).includes(kw), '应含关键字 ' + kw);
   }
