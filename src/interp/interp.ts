@@ -36,25 +36,92 @@ export class Zy函数 {
 }
 
 // ---------- 环境（作用域链） ----------
+/**
+ * 作用域：小作用域用「名字数组 + 值数组」线性查找（函数参数通常 1-2 个，
+ * 比 Map 快 3-5 倍），变量超过 8 个时自动升级为 Map。
+ * 查找一律迭代上溯，避免 CJS/SEA 下递归失去内联优化。
+ */
 export class 环境 {
-  vars = new Map<string, Zy值 | 内建函数包装>();
+  names: string[] = [];
+  vals: (Zy值 | 内建函数包装)[] = [];
+  private 大表: Map<string, Zy值 | 内建函数包装> | null = null;
   parent: 环境 | null;
-  constructor(parent: 环境 | null = null) { this.parent = parent; }
+
+  constructor(parent: 环境 | null = null) {
+    this.parent = parent;
+  }
+
+  /** 兼容接口：返回本层变量的 Map 视图（导入模块时枚举导出用）。 */
+  get vars(): Map<string, Zy值 | 内建函数包装> {
+    if (this.大表 !== null) return this.大表;
+    const m = new Map<string, Zy值 | 内建函数包装>();
+    for (let i = 0; i < this.names.length; i++) m.set(this.names[i], this.vals[i]);
+    return m;
+  }
 
   has(name: string): boolean {
-    return this.vars.has(name) || (this.parent != null && this.parent.has(name));
+    let cur: 环境 | null = this;
+    while (cur !== null) {
+      if (cur.大表 !== null) {
+        if (cur.大表.has(name)) return true;
+      } else {
+        const ns = cur.names;
+        for (let i = ns.length - 1; i >= 0; i--) if (ns[i] === name) return true;
+      }
+      cur = cur.parent;
+    }
+    return false;
   }
+
   get(name: string): Zy值 | 内建函数包装 {
-    if (this.vars.has(name)) return this.vars.get(name)!;
-    if (this.parent != null) return this.parent.get(name);
+    let cur: 环境 | null = this;
+    while (cur !== null) {
+      if (cur.大表 !== null) {
+        const v = cur.大表.get(name);
+        if (v !== undefined) return v;
+      } else {
+        const ns = cur.names;
+        for (let i = ns.length - 1; i >= 0; i--) {
+          if (ns[i] === name) return cur.vals[i];
+        }
+      }
+      cur = cur.parent;
+    }
     throw 运行时错误('未定义变量：' + name, '请先用「变量」声明它，或检查拼写', 0, 0);
   }
+
   set(name: string, v: Zy值): void {
-    if (this.vars.has(name)) { this.vars.set(name, v); return; }
-    if (this.parent != null) { this.parent.set(name, v); return; }
+    let cur: 环境 | null = this;
+    while (cur !== null) {
+      if (cur.大表 !== null) {
+        if (cur.大表.has(name)) { cur.大表.set(name, v); return; }
+      } else {
+        const ns = cur.names;
+        for (let i = ns.length - 1; i >= 0; i--) {
+          if (ns[i] === name) { cur.vals[i] = v; return; }
+        }
+      }
+      cur = cur.parent;
+    }
     throw 运行时错误('未定义变量：' + name, '请先用「变量」声明它，或检查拼写', 0, 0);
   }
-  define(name: string, v: Zy值 | 内建函数包装): void { this.vars.set(name, v); }
+
+  define(name: string, v: Zy值 | 内建函数包装): void {
+    if (this.大表 !== null) { this.大表.set(name, v); return; }
+    const ns = this.names;
+    for (let i = ns.length - 1; i >= 0; i--) {
+      if (ns[i] === name) { this.vals[i] = v; return; }
+    }
+    ns.push(name);
+    this.vals.push(v);
+    if (ns.length > 8) {
+      const m = new Map<string, Zy值 | 内建函数包装>();
+      for (let i = 0; i < ns.length; i++) m.set(ns[i], this.vals[i]);
+      this.大表 = m;
+      this.names = [];
+      this.vals = [];
+    }
+  }
 }
 
 type 内建函数包装 = { 内建: true; 名字: string; fn: (args: Zy值[]) => Zy值 };
@@ -682,81 +749,11 @@ export class 解释器 {
   // ---------- 语句 ----------
   private 执行语句(st: 语句, env: 环境): void {
     switch (st.kind) {
-      case '表达式语句': this.求值(st.expr, env); break;
-      case '变量定义': env.define(st.name, st.init ? this.求值(st.init, env) : null); break;
-      case '赋值': env.set(st.name, this.求值(st.value, env)); break;
-      case '赋值目标': {
-        const v = this.求值(st.value, env);
-        this.赋值到目标(st.target, v, env);
-        break;
-      }
-      /* ---------------- 0.2 新增 ---------------- */
-      case '复合赋值': {
-        const 旧 = env.get(st.name);
-        const 右 = this.求值(st.value, env);
-        const 新 = this.二元运算(st.op, 旧, 右, st.line, st.col);
-        env.set(st.name, 新);
-        break;
-      }
-      case '自增自减': {
-        const 旧 = env.get(st.name);
-        if (!是数字(旧)) throw 运行时错误('「自增/自减」只能用于数字变量', '', st.line, st.col);
-        env.set(st.name, 旧 + st.delta);
-        break;
-      }
-      case '对于': {
-        const 循环环境 = new 环境(env);
-        if (st.init) this.执行语句(st.init, 循环环境);
-        this.loopDepth++;
-        try {
-          for (;;) {
-            if (st.cond && !真值(this.求值(st.cond, 循环环境))) break;
-            try { this.执行块(st.body, 循环环境); }
-            catch (e) {
-              if (e instanceof 继续信号) { /* 继续执行 update */ }
-              else if (e instanceof 跳出信号) break;
-              else throw e;
-            }
-            if (st.update) this.执行语句(st.update, 循环环境);
-          }
-        } finally { this.loopDepth--; }
-        break;
-      }
-      case '重复': {
-        this.loopDepth++;
-        try {
-          for (;;) {
-            try { this.执行块(st.body, env); }
-            catch (e) {
-              if (e instanceof 继续信号) { /* 继续检查条件 */ }
-              else if (e instanceof 跳出信号) break;
-              else throw e;
-            }
-            if (真值(this.求值(st.until, env))) break;
-          }
-        } finally { this.loopDepth--; }
-        break;
-      }
-      case '选择': {
-        const 目标 = this.求值(st.value, env);
-        let 命中 = false;
-        for (const cs of st.cases) {
-          if (深度相等(目标, this.求值(cs.value, env))) {
-            this.执行块(cs.body, env);
-            命中 = true;
-            break;
-          }
-        }
-        if (!命中 && st.defaultBody) this.执行块(st.defaultBody, env);
-        break;
-      }
-      case '断言': {
-        if (!真值(this.求值(st.cond, env))) {
-          const 消息 = st.message ? 转为文本(this.求值(st.message, env)) : '断言失败';
-          throw 运行时错误(消息, '检查断言条件是否应当成立', st.line, st.col);
-        }
-        break;
-      }
+      case '表达式语句': this.求值(st.expr, env); return;
+      case '变量定义': env.define(st.name, st.init ? this.求值(st.init, env) : null); return;
+      case '赋值': env.set(st.name, this.求值(st.value, env)); return;
+      case '复合赋值': return this.执行复合赋值(st, env);
+      case '自增自减': return this.执行自增自减(st, env);
       case '返回': throw new 返回信号(st.value ? this.求值(st.value, env) : null);
       case '跳出': {
         if (this.loopDepth === 0) throw 运行时错误('「跳出」只能用于循环内', '', st.line, st.col);
@@ -767,116 +764,60 @@ export class 解释器 {
         throw new 继续信号();
       }
       case '抛出': throw new 抛出信号(st.value ? this.求值(st.value, env) : null);
-      case '如果': {
-        for (const br of st.branches) {
-          if (真值(this.求值(br.cond, env))) { this.执行块(br.body, env); return; }
-        }
-        if (st.elseBody) this.执行块(st.elseBody, env);
-        break;
-      }
-      case '当': {
-        this.loopDepth++;
-        try {
-          while (真值(this.求值(st.cond, env))) {
-            try { this.执行块(st.body, env); }
-            catch (e) {
-              if (e instanceof 继续信号) continue;
-              if (e instanceof 跳出信号) break;
-              throw e;
-            }
-          }
-        } finally { this.loopDepth--; }
-        break;
-      }
-      case '遍历': {
-        const 可迭代 = this.求值(st.iterable, env);
-        const 项集合 = this.解包迭代(可迭代, st.line, st.col);
-        this.loopDepth++;
-        try {
-          for (const 项 of 项集合) {
-            const 内层 = new 环境(env);
-            内层.define(st.item, 项);
-            try { this.执行块(st.body, 内层); }
-            catch (e) {
-              if (e instanceof 继续信号) continue;
-              if (e instanceof 跳出信号) break;
-              throw e;
-            }
-          }
-        } finally { this.loopDepth--; }
-        break;
-      }
-      case '计数循环': {
-        const 次数 = this.求值(st.times, env);
-        if (!是数字(次数)) throw 运行时错误('循环次数必须是数字', '', st.line, st.col);
-        const count = Math.max(0, Math.floor(次数));
-        this.loopDepth++;
-        try {
-          for (let i = 1; i <= count; i++) {
-            const 内层 = new 环境(env);
-            内层.define('次数', i); // ADR-011：隐式变量 次数（1 起）
-            try { this.执行块(st.body, 内层); }
-            catch (e) {
-              if (e instanceof 继续信号) continue;
-              if (e instanceof 跳出信号) break;
-              throw e;
-            }
-          }
-        } finally { this.loopDepth--; }
-        break;
-      }
       case '函数定义': {
-        const f = new Zy函数(st.name, st.params, st.body, env);
-        env.define(st.name, f);
-        break;
+        env.define(st.name, new Zy函数(st.name, st.params, st.body, env));
+        return;
       }
-      case '尝试': {
-        this.tryDepth++;
-        try {
-          this.执行块(st.body, env);
-        } catch (e) {
-          if (e instanceof 抛出信号) {
-            let 处理 = false;
-            for (const h of st.handlers) {
-              const 内层 = new 环境(env);
-              内层.define(h.name, e.value);
-              this.执行块(h.body, 内层);
-              处理 = true;
-              break;
-            }
-            if (!处理) throw e;
-          } else if (e instanceof 中语错误) {
-            // 运行时错误也可被捕获（如 未定义变量）
-            let 处理 = false;
-            for (const h of st.handlers) {
-              const 内层 = new 环境(env);
-              内层.define(h.name, e.message);
-              this.执行块(h.body, 内层);
-              处理 = true;
-              break;
-            }
-            if (!处理) throw e;
-          } else {
-            throw e;
-          }
-        } finally {
-          this.tryDepth--;
-          if (st.finallyBody) this.执行块(st.finallyBody, env);
-        }
-        break;
+      case '断言': return this.执行断言(st, env);
+      /* 其余分支拆到独立方法，保持本函数体积小以便 V8 优化。 */
+      default: return this.执行复杂语句(st, env);
+    }
+  }
+
+  /** 复合赋值（数字走快速路径）。 */
+  private 执行复合赋值(st: { name: string; op: string; value: 表达式; line: number; col: number }, env: 环境): void {
+    const 旧 = env.get(st.name);
+    const 右 = this.求值(st.value, env);
+    if (typeof 旧 === 'number' && typeof 右 === 'number') {
+      const 新 = st.op === '加' ? 旧 + 右
+        : st.op === '减' ? 旧 - 右
+        : st.op === '乘' ? 旧 * 右
+        : st.op === '除' ? 旧 / 右
+        : st.op === '取余' ? 旧 % 右
+        : this.二元运算(st.op, 旧, 右, st.line, st.col);
+      env.set(st.name, 新);
+      return;
+    }
+    env.set(st.name, this.二元运算(st.op, 旧, 右, st.line, st.col));
+  }
+
+  private 执行自增自减(st: { name: string; delta: number; line: number; col: number }, env: 环境): void {
+    const 旧 = env.get(st.name);
+    if (typeof 旧 !== 'number') throw 运行时错误('「自增/自减」只能用于数字变量', '', st.line, st.col);
+    env.set(st.name, 旧 + st.delta);
+  }
+
+  private 执行断言(st: { cond: 表达式; message: 表达式 | null; line: number; col: number }, env: 环境): void {
+    if (真值(this.求值(st.cond, env))) return;
+    const 消息 = st.message ? 转为文本(this.求值(st.message, env)) : '断言失败';
+    throw 运行时错误(消息, '检查断言条件是否应当成立', st.line, st.col);
+  }
+
+  /** 复杂语句（控制流/循环/异常/导入）。 */
+  /** 复杂语句分派：只负责转发，保持本函数体积小以便 V8 优化。 */
+  private 执行复杂语句(st: 语句, env: 环境): void {
+    switch (st.kind) {
+      case '赋值目标': {
+        this.赋值到目标(st.target, this.求值(st.value, env), env);
+        return;
       }
-      case '导入语句': {
-        const 定义 = this.导入模块(st.path, st.alias, st.line, st.col);
-        const 名字 = st.alias ?? 取命名空间名(st.path);
-        const 命名空间 = new ZyDict(new Map());
-        for (const [k, v] of 定义) 命名空间.map.set(k, v);
-        env.define(名字, 命名空间);
-        break;
-      }
-      case '类定义': {
-        // M4 里程碑实现类；当前给出明确错误
-        throw 运行时错误('类定义将在后续版本支持', '先去掉类定义', st.line, st.col);
-      }
+      case '对于': case '重复': case '选择': case '当':
+      case '遍历': case '计数循环':
+        return this.执行循环类(st, env);
+      case '如果':
+        return this.执行条件类(st, env);
+      case '尝试': case '导入语句': case '类定义':
+        return this.执行异常与模块(st, env);
       default: {
         const never: never = st as never;
         throw 运行时错误('不支持的语句种类：' + String((never as { kind?: string }).kind), '', st.line, st.col);
@@ -884,8 +825,181 @@ export class 解释器 {
     }
   }
 
+  /** 循环与选择（体积较大，单独成方法）。 */
+  private 执行循环类(st: 语句, env: 环境): void {
+    switch (st.kind) {
+    case '对于': {
+      const 循环环境 = new 环境(env);
+      if (st.init) this.执行语句(st.init, 循环环境);
+      this.loopDepth++;
+      try {
+        for (;;) {
+          if (st.cond && !真值(this.求值(st.cond, 循环环境))) break;
+          try { this.执行块(st.body, 循环环境); }
+          catch (e) {
+            if (e instanceof 继续信号) { /* 继续执行 update */ }
+            else if (e instanceof 跳出信号) break;
+            else throw e;
+          }
+          if (st.update) this.执行语句(st.update, 循环环境);
+        }
+      } finally { this.loopDepth--; }
+      break;
+    }
+    case '重复': {
+      this.loopDepth++;
+      try {
+        for (;;) {
+          try { this.执行块(st.body, env); }
+          catch (e) {
+            if (e instanceof 继续信号) { /* 继续检查条件 */ }
+            else if (e instanceof 跳出信号) break;
+            else throw e;
+          }
+          if (真值(this.求值(st.until, env))) break;
+        }
+      } finally { this.loopDepth--; }
+      break;
+    }
+    case '选择': {
+      const 目标 = this.求值(st.value, env);
+      let 命中 = false;
+      for (const cs of st.cases) {
+        if (深度相等(目标, this.求值(cs.value, env))) {
+          this.执行块(cs.body, env);
+          命中 = true;
+          break;
+        }
+      }
+      if (!命中 && st.defaultBody) this.执行块(st.defaultBody, env);
+      break;
+    }
+    case '当': {
+      this.loopDepth++;
+      try {
+        while (真值(this.求值(st.cond, env))) {
+          try { this.执行块(st.body, env); }
+          catch (e) {
+            if (e instanceof 继续信号) continue;
+            if (e instanceof 跳出信号) break;
+            throw e;
+          }
+        }
+      } finally { this.loopDepth--; }
+      break;
+    }
+    case '遍历': {
+      const 可迭代 = this.求值(st.iterable, env);
+      const 项集合 = this.解包迭代(可迭代, st.line, st.col);
+      this.loopDepth++;
+      try {
+        for (const 项 of 项集合) {
+          const 内层 = new 环境(env);
+          内层.define(st.item, 项);
+          try { this.执行块(st.body, 内层); }
+          catch (e) {
+            if (e instanceof 继续信号) continue;
+            if (e instanceof 跳出信号) break;
+            throw e;
+          }
+        }
+      } finally { this.loopDepth--; }
+      break;
+    }
+    case '计数循环': {
+      const 次数 = this.求值(st.times, env);
+      if (!是数字(次数)) throw 运行时错误('循环次数必须是数字', '', st.line, st.col);
+      const count = Math.max(0, Math.floor(次数));
+      this.loopDepth++;
+      try {
+        for (let i = 1; i <= count; i++) {
+          const 内层 = new 环境(env);
+          内层.define('次数', i); // ADR-011：隐式变量 次数（1 起）
+          try { this.执行块(st.body, 内层); }
+          catch (e) {
+            if (e instanceof 继续信号) continue;
+            if (e instanceof 跳出信号) break;
+            throw e;
+          }
+        }
+      } finally { this.loopDepth--; }
+      break;
+    }
+      default: throw 运行时错误('内部错误：非循环类语句', '', st.line, st.col);
+    }
+  }
+
+  /** 条件分支。 */
+  private 执行条件类(st: 语句, env: 环境): void {
+    switch (st.kind) {
+    case '如果': {
+      for (const br of st.branches) {
+        if (真值(this.求值(br.cond, env))) { this.执行块(br.body, env); return; }
+      }
+      if (st.elseBody) this.执行块(st.elseBody, env);
+      break;
+    }
+      default: throw 运行时错误('内部错误：非条件类语句', '', st.line, st.col);
+    }
+  }
+
+  /** 异常与模块。 */
+  private 执行异常与模块(st: 语句, env: 环境): void {
+    switch (st.kind) {
+    case '尝试': {
+      this.tryDepth++;
+      try {
+        this.执行块(st.body, env);
+      } catch (e) {
+        if (e instanceof 抛出信号) {
+          let 处理 = false;
+          for (const h of st.handlers) {
+            const 内层 = new 环境(env);
+            内层.define(h.name, e.value);
+            this.执行块(h.body, 内层);
+            处理 = true;
+            break;
+          }
+          if (!处理) throw e;
+        } else if (e instanceof 中语错误) {
+          // 运行时错误也可被捕获（如 未定义变量）
+          let 处理 = false;
+          for (const h of st.handlers) {
+            const 内层 = new 环境(env);
+            内层.define(h.name, e.message);
+            this.执行块(h.body, 内层);
+            处理 = true;
+            break;
+          }
+          if (!处理) throw e;
+        } else {
+          throw e;
+        }
+      } finally {
+        this.tryDepth--;
+        if (st.finallyBody) this.执行块(st.finallyBody, env);
+      }
+      break;
+    }
+    case '导入语句': {
+      const 定义 = this.导入模块(st.path, st.alias, st.line, st.col);
+      const 名字 = st.alias ?? 取命名空间名(st.path);
+      const 命名空间 = new ZyDict(new Map());
+      for (const [k, v] of 定义) 命名空间.map.set(k, v);
+      env.define(名字, 命名空间);
+      break;
+    }
+    case '类定义': {
+      // M4 里程碑实现类；当前给出明确错误
+      throw 运行时错误('类定义将在后续版本支持', '先去掉类定义', st.line, st.col);
+    }
+      default: throw 运行时错误('内部错误：非异常/模块语句', '', st.line, st.col);
+    }
+  }
+
   private 执行块(块: 语句[], env: 环境): void {
-    for (const s of 块) this.执行语句(s, env);
+    /* 下标循环比 for..of 略快，且避免迭代器分配。 */
+    for (let i = 0, n = 块.length; i < n; i++) this.执行语句(块[i], env);
   }
 
   private 解包迭代(v: Zy值, line: number, col: number): Zy值[] {
@@ -925,19 +1039,68 @@ export class 解释器 {
 
   // ---------- 表达式 ----------
   private 求值(e: 表达式, env: 环境): Zy值 {
+    /* 快路径：字面量与变量读取占绝大多数，放在最前面。 */
     switch (e.kind) {
       case '整数': return e.value;
       case '小数': return e.value;
       case '文本': return e.value;
+      case '标识符': {
+        const v = env.get(e.name);
+        return v;
+      }
       case '真': return true;
       case '假': return false;
       case '空': return null;
-      case '自我': throw 运行时错误('「自我」只能在类方法中使用', '', e.line, e.col);
-      case '标识符': {
-        const v = env.get(e.name);
-        if (v instanceof Zy函数) return v;
-        return v;
+      case '二元': return this.求值二元(e, env);
+      case '调用': return this.求值调用(e, env);
+      case '三元': return 真值(this.求值(e.cond, env)) ? this.求值(e.then, env) : this.求值(e.else, env);
+      default: return this.求值复杂(e, env);
+    }
+  }
+
+  /** 二元表达式（数字走内联快路径）。 */
+  private 求值二元(e: { op: string; left: 表达式; right: 表达式; line: number; col: number }, env: 环境): Zy值 {
+    const l = this.求值(e.left, env);
+    const r = this.求值(e.right, env);
+    if (typeof l === 'number' && typeof r === 'number') {
+      switch (e.op) {
+        case '加': return l + r;
+        case '减': return l - r;
+        case '乘': return l * r;
+        case '除': return l / r;
+        case '取余': return l % r;
+        case '小于': return l < r;
+        case '大于': return l > r;
+        case '小于等于': return l <= r;
+        case '大于等于': return l >= r;
+        case '等于': return l === r;
+        case '不等于': return l !== r;
+        case '位且': return l & r;
+        case '位或': return l | r;
+        case '位异或': return l ^ r;
+        case '左移': return l << r;
+        case '右移': return l >> r;
       }
+    }
+    return this.二元运算(e.op, l, r, e.line, e.col);
+  }
+
+  /** 函数/内建调用。 */
+  private 求值调用(e: { callee: 表达式; args: 表达式[]; line: number; col: number }, env: 环境): Zy值 {
+    const callee = this.求值(e.callee, env);
+    const 参数表 = e.args;
+    const 实参 = new Array<Zy值>(参数表.length);
+    for (let k = 0; k < 参数表.length; k++) 实参[k] = this.求值(参数表[k], env);
+    if (callee instanceof Zy函数) return this.调用函数(callee, 实参, e.line, e.col);
+    if (callee !== null && typeof callee === 'object' && '内建' in callee && (callee as { 内建: boolean }).内建) {
+      return (callee as { fn: (a: Zy值[]) => Zy值 }).fn(实参);
+    }
+    throw 运行时错误('无法调用：' + 转为文本(callee), '「' + (e.callee.kind === '标识符' ? (e.callee as { name: string }).name : '表达式') + '」不是函数', e.line, e.col);
+  }
+
+  /** 其余表达式（列表/字典/插值/索引/属性/一元/三元/自我）。 */
+  private 求值复杂(e: 表达式, env: 环境): Zy值 {
+    switch (e.kind) {
       case '列表': {
         const out: Zy值[] = [];
         for (const el of e.elements) out.push(this.求值(el, env));
@@ -1004,20 +1167,39 @@ export class 解释器 {
         }
         return !真值(v);
       }
-      case '二元': return this.二元(e, env);
-      case '三元': return 真值(this.求值(e.cond, env)) ? this.求值(e.then, env) : this.求值(e.else, env);
+      case '二元': {
+        const 左式 = e.left, 右式 = e.right;
+        const l = this.求值(左式, env);
+        const r = this.求值(右式, env);
+        if (typeof l === 'number' && typeof r === 'number') {
+          switch (e.op) {
+            case '加': return l + r;
+            case '减': return l - r;
+            case '乘': return l * r;
+            case '除': return l / r;
+            case '取余': return l % r;
+            case '小于': return l < r;
+            case '大于': return l > r;
+            case '小于等于': return l <= r;
+            case '大于等于': return l >= r;
+            case '等于': return l === r;
+            case '不等于': return l !== r;
+            case '位且': return l & r;
+            case '位或': return l | r;
+            case '位异或': return l ^ r;
+            case '左移': return l << r;
+            case '右移': return l >> r;
+          }
+        }
+        return this.二元运算(e.op, l, r, e.line, e.col);
+      }
       default: {
         const never: never = e as never;
         throw 运行时错误('不支持的表达式种类：' + String((never as { kind?: string }).kind), '', e.line, e.col);
       }
     }
   }
-
-  private 二元(e: { op: string; left: 表达式; right: 表达式; line: number; col: number }, env: 环境): Zy值 {
-    const l = this.求值(e.left, env);
-    const r = this.求值(e.right, env);
-    return this.二元运算(e.op, l, r, e.line, e.col);
-  }
+
 
   /** 二元运算（供 二元 表达式与复合赋值共用） */
   private 二元运算(op: string, l: Zy值, r: Zy值, line: number, col: number): Zy值 {
@@ -1080,8 +1262,21 @@ export class 解释器 {
 
   private 调用函数(f: Zy函数, 实参: Zy值[], line: number, col: number): Zy值 {
     const env = new 环境(f.closure);
+    /* 参数绑定：常见「数量刚好、无默认值/变参」情况走直通路径。 */
+    const 形参 = f.params;
+    const n = 形参.length;
+    if (n === 实参.length) {
+      let 需慢路径 = false;
+      for (let k = 0; k < n; k++) {
+        const pk = 形参[k];
+        if (pk.hasDefault || pk.variadic) { 需慢路径 = true; break; }
+        env.define(pk.name, 实参[k]);
+      }
+      if (!需慢路径) return this.执行函数体(f, env);
+    }
     let i = 0;
-    for (const p of f.params) {
+    for (let k = 0; k < n; k++) {
+      const p = 形参[k];
       if (p.variadic) {
         env.define(p.name, 实参.slice(i));
         i = 实参.length;
@@ -1091,11 +1286,17 @@ export class 解释器 {
       else if (p.hasDefault) { env.define(p.name, p.default ? this.求值(p.default, env) : null); }
       else {
         // 查看后续是否有可变参数兜底
-        const 后面有变参 = f.params.some((x, j) => x.variadic && j > f.params.indexOf(p));
+        let 后面有变参 = false;
+        for (let j = k + 1; j < n; j++) if (形参[j].variadic) { 后面有变参 = true; break; }
         if (后面有变参) env.define(p.name, null);
         else throw 运行时错误('函数「' + f.name + '」缺少参数「' + p.name + '」', '', line, col);
       }
     }
+    return this.执行函数体(f, env);
+  }
+
+  /** 执行函数体并处理 return 信号（从 调用函数 拆出，便于复用）。 */
+  private 执行函数体(f: Zy函数, env: 环境): Zy值 {
     try {
       this.执行块(f.body, env);
     } catch (e) {

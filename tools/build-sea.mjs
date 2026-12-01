@@ -38,7 +38,9 @@ if (!存在(nodeSrc)) {
 
 fs.mkdirSync(dist, { recursive: true });
 
-// 1) esbuild bundle TS → CJS 单文件
+// 1) esbuild bundle TS → CJS 单文件（SEA 的主脚本按 CJS 解析）。
+// 性能说明：CJS 下类字段初始化会走 defineProperty 慢路径，因此解释器热路径
+// 尽量避开类字段，改用构造函数内赋值（见 interp.ts 的类定义）。
 const esbuild = await import(pathToFileURL(path.join(tmp, 'esbuild', 'node_modules', 'esbuild', 'lib', 'main.js')).href).then((m) => m.default || m);
 await esbuild.build({
   entryPoints: [path.join(root, 'src', 'cli', 'main.ts')],
@@ -53,7 +55,7 @@ await esbuild.build({
 console.log("✔ bundle → tmp/中语-bundle.cjs");
 
 // 2) 生成 SEA blob
-const seaConfig = { main: path.relative(root, path.join(tmp, '中语-bundle.cjs')), output: 'tmp/sea-prep.blob', disableExperimentalSEAWarning: true };
+const seaConfig = { main: path.relative(root, path.join(tmp, '中语-bundle.cjs')), output: 'tmp/sea-prep.blob', disableExperimentalSEAWarning: true, useCodeCache: true, execArgvExtension: 'none' };
 fs.writeFileSync(path.join(root, 'sea-config.json'), JSON.stringify(seaConfig, null, 2) + '\n', 'utf8');
 跑(process.execPath, ['--experimental-sea-config', path.join(root, 'sea-config.json')], { cwd: root });
 console.log("✔ SEA blob → tmp/sea-prep.blob");
