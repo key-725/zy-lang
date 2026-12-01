@@ -10,7 +10,7 @@
  *   dist/中语启动器.exe          动态编译启动器
  *   dist/编辑器.exe              Win32 编辑器
  *   dist/中语编辑器-win32-x64/   Electron 编辑器（便携目录）
- *   dist/中语安装程序-0.2.0.exe  安装程序
+ *   dist/中语安装程序-0.3.0.exe  安装程序
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';

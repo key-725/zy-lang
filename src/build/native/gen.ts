@@ -22,6 +22,8 @@ const C关键字 = new Set([
 ]);
 
 let 临时计数 = 0;
+/** 循环上下文栈：记录当前循环的 continue 目标标签（无标签则用 continue）。 */
+let 循环栈: (string | null)[] = [];
 let 函数表: Map<string, 参数定义[]> = new Map();
 let 需要代码: string[] = [];
 
@@ -318,9 +320,15 @@ function 生成语句(st, 缩进) {
       行.push(pad + '        }');
       行.push(pad + '    } else if (' + 集合 + '.t == ZY_STR) {');
       行.push(pad + '        int ' + 下标 + ';');
-      行.push(pad + '        for (' + 下标 + ' = 0; ' + 集合 + '.as.s[' + 下标 + ']; ' + 下标 + '++) {');
-      行.push(pad + '            char ' + 下标 + '_b[2]; ' + 下标 + '_b[0] = ' + 集合 + '.as.s[' + 下标 + ']; ' + 下标 + '_b[1] = 0;');
-      行.push(pad + '            ZyVal ' + 项 + ' = zy_str(' + 下标 + '_b);');
+      行.push(pad + '        for (' + 下标 + ' = 0; ' + 集合 + '.as.s[' + 下标 + ']; ) {');
+      行.push(pad + '            size_t ' + 下标 + '_off = (size_t)' + 下标 + ';');
+      行.push(pad + '            size_t ' + 下标 + '_nxt = ' + 下标 + '_off + 1;');
+      行.push(pad + '            while (' + 集合 + '.as.s[' + 下标 + '_nxt] && (((unsigned char)' + 集合 + '.as.s[' + 下标 + '_nxt]) & 0xC0) == 0x80) ' + 下标 + '_nxt++;');
+      行.push(pad + '            char *' + 下标 + '_b = (char *)zy_alloc(' + 下标 + '_nxt - ' + 下标 + '_off + 1);');
+      行.push(pad + '            memcpy(' + 下标 + '_b, ' + 集合 + '.as.s + ' + 下标 + '_off, ' + 下标 + '_nxt - ' + 下标 + '_off);');
+      行.push(pad + '            ' + 下标 + '_b[' + 下标 + '_nxt - ' + 下标 + '_off] = 0;');
+      行.push(pad + '            ZyVal ' + 项 + ' = zy_str_own(' + 下标 + '_b);');
+      行.push(pad + '            ' + 下标 + ' = (int)' + 下标 + '_nxt;');
       for (const s of st.body) { for (const l of 生成语句(s, 缩进 + 3)) 行.push(l); }
       行.push(pad + '        }');
       行.push(pad + '    }');
@@ -357,11 +365,15 @@ function 生成语句(st, 缩进) {
     }
     case '对于': {
       const 行: string[] = [];
+      const 续标 = 新临时('cont');
       行.push(pad + '{');
       if (st.init) for (const l of 生成语句(st.init, 缩进 + 1)) 行.push(l);
       行.push(pad + '    for (;;) {');
       if (st.cond) 行.push(pad + '        if (!zy_truthy(' + 生成表达式(st.cond) + ')) break;');
+      循环栈.push(续标);
       for (const s of st.body) for (const l of 生成语句(s, 缩进 + 2)) 行.push(l);
+      循环栈.pop();
+      行.push(pad + '        ' + 续标 + ': ;');
       if (st.update) for (const l of 生成语句(st.update, 缩进 + 2)) 行.push(l);
       行.push(pad + '    }');
       行.push(pad + '}');
@@ -369,8 +381,12 @@ function 生成语句(st, 缩进) {
     }
     case '重复': {
       const 行: string[] = [];
+      const 续标 = 新临时('cont');
       行.push(pad + 'for (;;) {');
+      循环栈.push(续标);
       for (const s of st.body) for (const l of 生成语句(s, 缩进 + 1)) 行.push(l);
+      循环栈.pop();
+      行.push(pad + '    ' + 续标 + ': ;');
       行.push(pad + '    if (zy_truthy(' + 生成表达式(st.until) + ')) break;');
       行.push(pad + '}');
       return 行;
@@ -406,7 +422,10 @@ function 生成语句(st, 缩进) {
     }
 
     case '跳出': return [pad + 'break;'];
-    case '继续': return [pad + 'continue;'];
+    case '继续': {
+      const 标 = 循环栈.length ? 循环栈[循环栈.length - 1] : null;
+      return [pad + (标 ? 'goto ' + 标 + ';' : 'continue;')];
+    }
     case '抛出': return [pad + 'zy_throw(' + 生成表达式(st.value) + ');'];
     case '尝试': {
       const 行 = [];

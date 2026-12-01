@@ -73,6 +73,8 @@ for (const p of 结果) {
     const 目标 = path.join(p, 'examples');
     fs.mkdirSync(目标, { recursive: true });
     for (const f of fs.readdirSync(示例源)) {
+      /* 只分发 .zy 与说明/校验类文件，跳过编辑器自测残留的快捷方式与产物。 */
+      if (/\.lnk$|\.exe$|\.obj$|\.res$/i.test(f)) continue;
       fs.copyFileSync(path.join(示例源, f), path.join(目标, f));
     }
     console.log('  + examples/ (' + fs.readdirSync(目标).length + ' 个)');

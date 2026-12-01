@@ -113,3 +113,54 @@ test('原生编译：全部示例输出与解释器一致', (t) => {
 
   assert.deepEqual(失败, [], '所有示例应与解释器一致：' + 失败.join('; '));
 });
+
+test('原生编译：在 对于/重复 循环中使用 继续 不会死循环', (t) => {
+  if (!找Vcvars()) { t.skip('未安装 MSVC'); return; }
+  const 源码 = [
+    '变量 命中 = 0',
+    '对于 n = 1 至 10：',
+    '    如果 n 不属于 [1, 2, 3]：',
+    '        继续',
+    '    命中 += 1',
+    '打印(命中)',
+    '变量 i = 0',
+    '重复：',
+    '    i += 1',
+    '    如果 i 小于 3：',
+    '        继续',
+    '    打印(i)',
+    '直到 i 大于等于 5',
+  ].join('\n');
+  const 工作 = path.join(临时, 'native-continue');
+  fs.mkdirSync(工作, { recursive: true });
+  const 源文件 = path.join(工作, '循环.zy');
+  const 产物 = path.join(工作, '循环.exe');
+  fs.writeFileSync(源文件, 源码, 'utf8');
+  const r = 编译原生(parseProgram(tokenize(源码, 源文件), 源文件), 产物, { 工作目录: 工作 });
+  assert.ok(r.ok, '原生编译应成功：' + (r.错误 || ''));
+  const run = spawnSync(产物, [], { encoding: 'utf8', timeout: 30000, cwd: 工作 });
+  assert.equal(run.status, 0, '运行应正常结束（不能死循环）：' + (run.stderr || ''));
+  const 行 = run.stdout.trim().split(/\r?\n/);
+  assert.equal(行[0], '3', '对于 + 继续 应只统计命中的 3 次');
+  assert.deepEqual(行.slice(1), ['3', '4', '5'], '重复 + 继续 应输出 3/4/5');
+});
+
+test('原生编译：遍历文本按 UTF-8 码点拆分', (t) => {
+  if (!找Vcvars()) { t.skip('未安装 MSVC'); return; }
+  const 源码 = [
+    '变量 结果 = ""',
+    '遍历 ch 于 "中文ab"：',
+    '    结果 += ch + "|"',
+    '打印(结果)',
+  ].join('\n');
+  const 工作 = path.join(临时, 'native-utf8-loop');
+  fs.mkdirSync(工作, { recursive: true });
+  const 源文件 = path.join(工作, '文本遍历.zy');
+  const 产物 = path.join(工作, '文本遍历.exe');
+  fs.writeFileSync(源文件, 源码, 'utf8');
+  const r = 编译原生(parseProgram(tokenize(源码, 源文件), 源文件), 产物, { 工作目录: 工作 });
+  assert.ok(r.ok, '原生编译应成功：' + (r.错误 || ''));
+  const run = spawnSync(产物, [], { encoding: 'utf8', timeout: 30000, cwd: 工作 });
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.stdout.trim(), '中|文|a|b|', '应按码点拆分而非按字节，实际：' + run.stdout.trim());
+});

@@ -111,8 +111,8 @@ for (const t of 目标) {
   const 参数 = [
     t.文件,
     '--set-icon', 图标,
-    '--set-file-version', '0.2.0.0',
-    '--set-product-version', '0.2.0.0',
+    '--set-file-version', '0.3.0.0',
+    '--set-product-version', '0.3.0.0',
     '--set-version-string', 'FileDescription', t.描述,
     '--set-version-string', 'ProductName', t.产品,
     '--set-version-string', 'InternalName', t.内部名,

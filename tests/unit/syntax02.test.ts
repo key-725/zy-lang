@@ -14,7 +14,7 @@ function 跑(源码: string): string {
 // ==================== 语言定义 ====================
 
 test('语言版本已升级到 0.2', () => {
-  assert.equal(LANG_VERSION, '0.2.0');
+  assert.equal(LANG_VERSION, '0.3.0');
 });
 
 test('关键字扩展到 36 个，含新增语法词', () => {

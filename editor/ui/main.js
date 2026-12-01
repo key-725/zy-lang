@@ -51,7 +51,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const { spawn } = require('node:child_process');
 
-const APP_VERSION = '0.2.0';
+const APP_VERSION = '0.3.0';
 
 let win = null;
 let dirty = false;

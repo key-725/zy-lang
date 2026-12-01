@@ -14,7 +14,7 @@ SetCompressor /SOLID lzma
 ; ---------- 基本信息 ----------
 !define PRODUCT_NAME      "中语"
 !define PRODUCT_NAME_CN  "中语（Zy）"
-!define PRODUCT_VERSION  "0.2.0"
+!define PRODUCT_VERSION  "0.3.0"
 !define PRODUCT_PUBLISHER "Zy Language Project"
 !define PRODUCT_WEB_SITE  "https://github.com/zy-lang"
 !define PRODUCT_DIR_REGKEY "Software\Microsoft\Windows\CurrentVersion\App Paths\中语.exe"
