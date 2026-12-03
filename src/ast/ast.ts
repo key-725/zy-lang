@@ -44,9 +44,25 @@ export type 语句 =
   | { kind: '跳出'; line: number; col: number }
   | { kind: '继续'; line: number; col: number }
   | { kind: '抛出'; value: 表达式; line: number; col: number }
-  | { kind: '尝试'; body: 语句[]; handlers: { name: string; body: 语句[] }[]; finallyBody: 语句[] | null; line: number; col: number }
-  | { kind: '导入语句'; path: string; alias: string | null; line: number; col: number }
-  | { kind: '类定义'; name: string; body: 语句[]; line: number; col: number }
+  | {
+      kind: '尝试';
+      body: 语句[];
+      /** 捕获子句：可选类型过滤（捕获 类型错误 e：）；typeName 为 null 表示捕获全部 */
+      handlers: { name: string; body: 语句[]; typeName: string | null }[];
+      finallyBody: 语句[] | null;
+      line: number; col: number;
+    }
+  | {
+      kind: '导入语句';
+      path: string;
+      alias: string | null;
+      /** 显式导出列表（导入 "x.zy" 导出 a, b）；null 表示导出模块全部顶层定义 */
+      exports: string[] | null;
+      line: number; col: number;
+    }
+  // 0.5：模块级导出声明  `导出 名字, 名字2` 或 `导出 函数 名(...)：… 结束`
+  | { kind: '导出语句'; names: string[] | null; declaration: 语句 | null; line: number; col: number }
+  | { kind: '类定义'; name: string; parent: string | null; body: 语句[]; line: number; col: number }
   // ---------- 0.2 新增 ----------
   | { kind: '复合赋值'; name: string; op: string; value: 表达式; line: number; col: number }
   | { kind: '自增自减'; name: string; delta: 1 | -1; line: number; col: number }
@@ -58,4 +74,10 @@ export type 语句 =
 export interface 程序 {
   statements: 语句[];
   sourcePath: string | null;
+  /**
+   * 模块显式导出名列表（0.5）。
+   * 由解析阶段的「导出 …」语句汇总统合；null/undefined 表示模块未声明导出，
+   * 此时沿用历史行为：模块全部顶层定义对外可见。
+   */
+  导出列表?: string[] | null;
 }

@@ -22,7 +22,7 @@ import { 编译为exe, 默认输出, 找宿主exe, 找启动器 } from '../build
 import { 读包 } from '../build/pkg.ts';
 import { 编译原生 } from '../build/native/native.ts';
 
-const VERSION = '0.4.0';
+const VERSION = '0.5.0';
 
 function 读文件(p: string): string {
   try {

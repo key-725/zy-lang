@@ -25,7 +25,8 @@ typedef enum {
     ZY_STR,
     ZY_LIST,
     ZY_DICT,
-    ZY_FUNC
+    ZY_FUNC,
+    ZY_OBJ          /* 类实例：字段表 + 类标识 */
 } ZyType;
 
 typedef struct ZyVal ZyVal;
@@ -52,6 +53,19 @@ struct ZyDict {
     int orderCap;
 };
 
+/* 类实例字段（保持插入顺序，便于输出稳定） */
+typedef struct ZyField {
+    char *name;
+    ZyVal *val;
+    struct ZyField *next;
+} ZyField;
+
+typedef struct ZyObj {
+    int cls;         /* 类编号：生成代码里每个类一个唯一编号 */
+    ZyField *fields; /* 字段单链表 */
+    int count;
+} ZyObj;
+
 struct ZyVal {
     ZyType t;
     union {
@@ -60,6 +74,7 @@ struct ZyVal {
         char *s;
         ZyList *list;
         ZyDict *dict;
+        ZyObj *obj;
         void *fn;
     } as;
 };
@@ -235,6 +250,18 @@ static void zy_to_text_buf(ZyBuf *b, ZyVal v) {
         break;
     }
     case ZY_FUNC: zy_buf_str(b, "<函数>"); break;
+    case ZY_OBJ: {
+        ZyField *f = v.as.obj->fields;
+        zy_buf_str(b, "<实例 ");
+        {
+            char tmp[32];
+            snprintf(tmp, sizeof(tmp), "%d", v.as.obj->cls);
+            zy_buf_str(b, tmp);
+        }
+        zy_buf_str(b, ">");
+        (void)f;
+        break;
+    }
     }
 }
 
@@ -492,6 +519,7 @@ static ZyVal zy_typeof(int argc, ZyVal *argv) {
     case ZY_LIST: return zy_str("列表");
     case ZY_DICT: return zy_str("字典");
     case ZY_FUNC: return zy_str("函数");
+    case ZY_OBJ: return zy_str("对象");
     }
     return zy_str("未知");
 }
@@ -1110,6 +1138,298 @@ static void zy_list_append(ZyVal list, ZyVal v) {
     if (list.t != ZY_LIST) { fputs("运行时错误：追加需要列表\n", stderr); exit(1); }
     zy_list_push(list.as.list, v);
 }
+
+/* ================= 类与实例（面向对象） =================
+ *
+ * 生成代码为每个类分配唯一编号（cls id），并在主程序开头注册
+ * 方法表。实例是 ZY_OBJ：字段单链表 + 类编号。
+ * 方法本身仍是普通的 C 函数，额外接收 自我 作为第一个参数，
+ * 由 zy_obj_call 按「类编号 + 方法名」查表后调用。
+ */
+
+/* 方法实现签名：返回 ZyVal，接收 自我 与参数数组 */
+typedef ZyVal (*ZyMethodFn)(ZyVal self, ZyVal *argv, int argc);
+
+typedef struct ZyMethod {
+    char *name;
+    ZyMethodFn fn;
+} ZyMethod;
+
+typedef struct ZyClassDef {
+    int id;
+    int parent;              /* 父类编号；-1 表示无父类 */
+    ZyMethod *methods;
+    int count;
+    int cap;
+} ZyClassDef;
+
+#define ZY_MAX_CLASSES 256
+static ZyClassDef zy_classes[ZY_MAX_CLASSES];
+static int zy_class_count = 0;
+
+static ZyClassDef *zy_class_by_id(int id) {
+    int i;
+    for (i = 0; i < zy_class_count; i++) {
+        if (zy_classes[i].id == id) return &zy_classes[i];
+    }
+    return NULL;
+}
+
+static int zy_class_add(int id, int parent) {
+    ZyClassDef *c = &zy_classes[zy_class_count++];
+    c->id = id;
+    c->parent = parent;
+    c->count = 0;
+    c->cap = 8;
+    c->methods = (ZyMethod *)zy_alloc(sizeof(ZyMethod) * (size_t)c->cap);
+    return id;
+}
+
+static void zy_class_method(int id, const char *name, ZyMethodFn fn) {
+    ZyClassDef *c = zy_class_by_id(id);
+    if (!c) { fputs("运行时错误：类未注册\n", stderr); exit(1); }
+    if (c->count >= c->cap) {
+        c->cap *= 2;
+        c->methods = (ZyMethod *)zy_realloc(c->methods, sizeof(ZyMethod) * (size_t)c->cap);
+    }
+    c->methods[c->count].name = zy_strdup(name);
+    c->methods[c->count].fn = fn;
+    c->count++;
+}
+
+static ZyMethodFn zy_class_find(int id, const char *name) {
+    int cur = id;
+    while (cur >= 0) {
+        ZyClassDef *c = zy_class_by_id(cur);
+        int i;
+        if (!c) break;
+        for (i = 0; i < c->count; i++) {
+            if (strcmp(c->methods[i].name, name) == 0) return c->methods[i].fn;
+        }
+        cur = c->parent;
+    }
+    return NULL;
+}
+
+static ZyVal zy_obj_new(int cls) {
+    ZyObj *o = (ZyObj *)zy_alloc(sizeof(ZyObj));
+    o->cls = cls;
+    o->fields = NULL;
+    o->count = 0;
+    { ZyVal v; v.t = ZY_OBJ; v.as.obj = o; return v; }
+}
+
+static ZyVal *zy_obj_find(ZyObj *o, const char *name) {
+    ZyField *f = o->fields;
+    while (f) {
+        if (strcmp(f->name, name) == 0) return f->val;
+        f = f->next;
+    }
+    return NULL;
+}
+
+static void zy_obj_set(ZyVal obj, const char *name, ZyVal val) {
+    ZyObj *o;
+    ZyVal *slot;
+    if (obj.t != ZY_OBJ) {
+        fputs("运行时错误：属性赋值目标必须是实例\n", stderr);
+        exit(1);
+    }
+    o = obj.as.obj;
+    slot = zy_obj_find(o, name);
+    if (slot) { *slot = val; return; }
+    {
+        ZyField *f = (ZyField *)zy_alloc(sizeof(ZyField));
+        f->name = zy_strdup(name);
+        f->val = (ZyVal *)zy_alloc(sizeof(ZyVal));
+        *f->val = val;
+        f->next = o->fields;
+        o->fields = f;
+        o->count++;
+    }
+}
+
+static ZyVal zy_obj_get(ZyVal obj, const char *name) {
+    ZyVal *slot;
+    if (obj.t != ZY_OBJ) { fputs("运行时错误：该值不是实例\n", stderr); exit(1); }
+    slot = zy_obj_find(obj.as.obj, name);
+    if (slot) return *slot;
+    {
+        char msg[256];
+        snprintf(msg, sizeof(msg), "运行时错误：实例没有字段「%s」\n", name);
+        fputs(msg, stderr);
+        exit(1);
+    }
+    return zy_null();
+}
+
+/* 方法调用：按类链查方法；找不到就明确报错（不静默返回空）。 */
+static ZyVal zy_obj_call(ZyVal obj, const char *name, int argc, ZyVal *argv) {
+    ZyMethodFn fn;
+    if (obj.t != ZY_OBJ) {
+        char msg[256];
+        snprintf(msg, sizeof(msg), "运行时错误：不能对非实例调用方法「%s」\n", name);
+        fputs(msg, stderr);
+        exit(1);
+    }
+    fn = zy_class_find(obj.as.obj->cls, name);
+    if (!fn) {
+        char msg[256];
+        snprintf(msg, sizeof(msg), "运行时错误：实例没有方法「%s」\n", name);
+        fputs(msg, stderr);
+        exit(1);
+    }
+    return fn(obj, argv, argc);
+}
+
+/* 构造：新建实例 → 调用 初始化（若存在） */
+static ZyVal zy_obj_construct(int cls, int argc, ZyVal *argv) {
+    ZyVal obj = zy_obj_new(cls);
+    ZyMethodFn ctor = zy_class_find(cls, "初始化");
+    if (ctor) ctor(obj, argv, argc);
+    else if (argc > 0) {
+        fputs("运行时错误：类没有 初始化 构造器，却传入了参数\n", stderr);
+        exit(1);
+    }
+    return obj;
+}
+
+/* 抛出错误(类型, 消息)：构造错误对象并抛出，供 捕获 子句读取 类型/消息。 */
+static void zy_throw_error(int argc, ZyVal *argv) {
+    ZyVal e = zy_obj_new(-1);
+    zy_obj_set(e, "类型", argc > 0 ? argv[0] : zy_str("用户错误"));
+    zy_obj_set(e, "消息", argc > 1 ? argv[1] : zy_str(""));
+    zy_throw(e);
+}
+
+/* ---------- JSON 序列化（转JSON） ---------- */
+
+/* 向缓冲追加 JSON 字符串片段 */
+static void zy_json_buf_append(ZyBuf *b, const char *s) {
+    size_t n = strlen(s);
+    if (b->len + n + 1 > b->cap) {
+        size_t cap = b->cap ? b->cap * 2 : 64;
+        while (cap < b->len + n + 1) cap *= 2;
+        b->buf = (char *)zy_realloc(b->buf, cap);
+        b->cap = cap;
+    }
+    memcpy(b->buf + b->len, s, n);
+    b->len += n;
+    b->buf[b->len] = '\0';
+}
+
+/* 向缓冲追加指定长度的字节（不依赖空字符结尾） */
+static void zy_json_buf_append_len(ZyBuf *b, const char *s, size_t n) {
+    if (b->len + n + 1 > b->cap) {
+        size_t cap = b->cap ? b->cap * 2 : 64;
+        while (cap < b->len + n + 1) cap *= 2;
+        b->buf = (char *)zy_realloc(b->buf, cap);
+        b->cap = cap;
+    }
+    memcpy(b->buf + b->len, s, n);
+    b->len += n;
+    b->buf[b->len] = '\0';
+}
+
+/* 转义并写入字符串字面量（含双引号） */
+static void zy_json_str(ZyBuf *b, const char *s) {
+    zy_json_buf_append(b, "\"");
+    for (const char *p = s; *p; p++) {
+        unsigned char c = (unsigned char)*p;
+        if (c == '"') zy_json_buf_append(b, "\\\"");
+        else if (c == '\\') zy_json_buf_append(b, "\\\\");
+        else if (c == '\n') zy_json_buf_append(b, "\\n");
+        else if (c == '\r') zy_json_buf_append(b, "\\r");
+        else if (c == '\t') zy_json_buf_append(b, "\\t");
+        else if (c < 0x20) {
+            char esc[8];
+            int n = snprintf(esc, sizeof(esc), "\\u%04x", c);
+            zy_json_buf_append_len(b, esc, (size_t)n);
+        }
+        else zy_json_buf_append_len(b, (const char *)&c, 1);
+    }
+    zy_json_buf_append(b, "\"");
+}
+
+/* 递归序列化任意值 */
+static void zy_json_val(ZyBuf *b, ZyVal v) {
+    switch (v.t) {
+        case ZY_NULL: zy_json_buf_append(b, "null"); break;
+        case ZY_BOOL: zy_json_buf_append(b, v.as.b ? "true" : "false"); break;
+        case ZY_NUM: {
+            /* 整数用 %lld，小数用 %g */
+            double d = v.as.n;
+            long long 整 = (long long)d;
+            if (d == (double)整) {
+                char buf[32]; snprintf(buf, sizeof(buf), "%lld", 整);
+                zy_json_buf_append(b, buf);
+            } else {
+                char buf[32]; snprintf(buf, sizeof(buf), "%.17g", d);
+                zy_json_buf_append(b, buf);
+            }
+            break;
+        }
+        case ZY_STR: zy_json_str(b, v.as.s); break;
+        case ZY_LIST: {
+            ZyList *l = v.as.list;
+            zy_json_buf_append(b, "[");
+            for (int i = 0; i < l->count; i++) {
+                if (i > 0) zy_json_buf_append(b, ",");
+                zy_json_val(b, l->items[i]);
+            }
+            zy_json_buf_append(b, "]");
+            break;
+        }
+        case ZY_DICT: {
+            ZyDict *d = v.as.dict;
+            zy_json_buf_append(b, "{");
+            for (int i = 0; i < d->count; i++) {
+                if (i > 0) zy_json_buf_append(b, ",");
+                zy_json_str(b, d->order[i]->key);
+                zy_json_buf_append(b, ":");
+                zy_json_val(b, *d->order[i]->val);
+            }
+            zy_json_buf_append(b, "}");
+            break;
+        }
+        case ZY_OBJ: {
+            ZyObj *o = v.as.obj;
+            zy_json_buf_append(b, "{");
+            /* 实例字段链表是前插（末尾在头部），倒序遍历恢复插入顺序。 */
+            ZyField *f = o->fields;
+            int count = 0;
+            while (f) { count++; f = f->next; }
+            ZyField *p2 = o->fields;
+            /* 先收集到数组再倒序输出 */
+            ZyField **arr = (ZyField **)zy_alloc(sizeof(ZyField *) * (size_t)(count > 0 ? count : 1));
+            int idx = 0;
+            f = o->fields;
+            while (f) { arr[idx++] = f; f = f->next; }
+            for (int i = count - 1; i >= 0; i--) {
+                if (i < count - 1) zy_json_buf_append(b, ",");
+                zy_json_str(b, arr[i]->name);
+                zy_json_buf_append(b, ":");
+                zy_json_val(b, *arr[i]->val);
+            }
+            free(arr);
+            zy_json_buf_append(b, "}");
+            break;
+        }
+        default: zy_json_buf_append(b, "null"); break;
+    }
+}
+
+/* 转JSON：返回 ZyVal（字符串） */
+static ZyVal zy_json(int argc, ZyVal *argv) {
+    if (argc < 1) return zy_str("null");
+    ZyBuf b = { 0 };
+    zy_json_val(&b, argv[0]);
+    ZyVal v = zy_str_own(b.buf);
+    return v;
+}
+
+/* 实例 → JSON（字段按插入顺序）——保留声明，内部调用通用序列化 */
+static void zy_obj_to_json(ZyBuf *b, ZyVal v) { zy_json_val(b, v); }
 
 /* ---------- 入口辅助 ---------- */
 

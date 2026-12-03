@@ -69,8 +69,24 @@ if (!跳过安装) {
   console.log('');
 }
 
-console.log('════ 产物清单 ════');
+/* 同步原生编译运行时头文件（编译器编译时按同目录查找 zy_rt.h/zy_sys.h） */
+const 原生目录 = path.join(root, 'src', 'build', 'native');
 const dist = path.join(root, 'dist');
+for (const 名 of ['zy_rt.h', 'zy_sys.h']) {
+  const 源 = path.join(原生目录, 名);
+  const 目标 = path.join(dist, 名);
+  if (fs.existsSync(源)) fs.copyFileSync(源, 目标);
+}
+const 编辑器目录 = path.join(dist, '中语编辑器-win32-x64');
+if (fs.existsSync(编辑器目录)) {
+  for (const 名 of ['zy_rt.h', 'zy_sys.h']) {
+    const 源 = path.join(原生目录, 名);
+    const 目标 = path.join(编辑器目录, 名);
+    if (fs.existsSync(源)) fs.copyFileSync(源, 目标);
+  }
+}
+
+console.log('════ 产物清单 ════');
 const 列 = (dir, 前缀) => {
   for (const e of fs.readdirSync(dir).sort()) {
     const p = path.join(dir, e);

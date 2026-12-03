@@ -25,6 +25,8 @@ let 临时计数 = 0;
 /** 循环上下文栈：记录当前循环的 continue 目标标签（无标签则用 continue）。 */
 let 循环栈: (string | null)[] = [];
 let 函数表: Map<string, 参数定义[]> = new Map();
+/** 类名 → 类编号（原生后端为每个类分配唯一整数编号） */
+let 类编号: Map<string, number> = new Map();
 let 需要代码: string[] = [];
 
 /** 生成唯一临时变量名 */
@@ -126,7 +128,8 @@ function 生成表达式(e: 表达式): string {
       return "zy_index(" + 生成表达式(e.obj) + ", " + 生成表达式(e.index) + ", " + e.line + ")";
 
     case "属性":
-      return "zy_null()"; /* 属性访问暂不支持 */
+      /* 实例字段读取；方法调用在 生成调用 里走 zy_obj_call。 */
+      return "zy_obj_get(" + 生成表达式(e.obj) + ", " + C串(e.name) + ")";
 
     case "调用":
       return 生成调用(e);
@@ -136,6 +139,20 @@ function 生成表达式(e: 表达式): string {
 
 /** 生成函数调用 */
 function 生成调用(e: { callee: 表达式; args: 表达式[] }): string {
+  /* 实例方法调用：实例.方法(...) → zy_obj_call */
+  if (e.callee.kind === "属性") {
+    const 实参 = e.args.map(生成表达式);
+    const n = 实参.length;
+    const 实参串 = n > 0 ? "(ZyVal[]){" + 实参.join(", ") + "}" : "NULL";
+    return "zy_obj_call(" + 生成表达式(e.callee.obj) + ", " + C串(e.callee.name) + ", " + n + ", " + 实参串 + ")";
+  }
+  /* 类构造：类名(...) → zy_obj_construct */
+  if (e.callee.kind === "标识符" && 类编号.has(e.callee.name)) {
+    const 实参 = e.args.map(生成表达式);
+    const n = 实参.length;
+    const 实参串 = n > 0 ? "(ZyVal[]){" + 实参.join(", ") + "}" : "NULL";
+    return "zy_obj_construct(" + (类编号.get(e.callee.name) ?? 0) + ", " + n + ", " + 实参串 + ")";
+  }
   /* 直接调用内建函数 */
   if (e.callee.kind === "标识符") {
     const 名 = e.callee.name;
@@ -174,6 +191,8 @@ function 生成调用(e: { callee: 表达式; args: 表达式[] }): string {
       case "插入": return "zy_list_insert(" + n + ", " + 实参串 + ")";
       case "移除": return "zy_list_remove(" + n + ", " + 实参串 + ")";
       case "排序": return "zy_list_sort(" + n + ", " + 实参串 + ")";
+      case "转JSON": return "zy_json(" + n + ", " + 实参串 + ")";
+      case "抛出错误": return "(void)zy_throw_error(" + n + ", " + 实参串 + ")";
       case "反转": return "zy_list_reverse(" + n + ", " + 实参串 + ")";
       case "切片": return "zy_list_slice(" + n + ", " + 实参串 + ")";
       case "索引": return "zy_list_index(" + n + ", " + 实参串 + ")";
@@ -278,6 +297,9 @@ function 生成语句(st, 缩进) {
       }
       if (t.kind === '标识符') {
         return [pad + C名(t.name) + ' = ' + 生成表达式(st.value) + ';'];
+      }
+      if (t.kind === '属性') {
+        return [pad + 'zy_obj_set(' + 生成表达式(t.obj) + ', ' + C串(t.name) + ', ' + 生成表达式(st.value) + ');'];
       }
       return [pad + '(void)0;'];
     }
@@ -451,18 +473,41 @@ function 生成语句(st, 缩进) {
       return 行;
     }
     case '导入语句': return [pad + '/* 导入暂不支持 */'];
-    case '类定义': return [pad + '/* 类定义暂不支持 */'];
+    case '类定义': {
+      /* 类值 = 类编号（整数）；方法注册在 main 开头完成。 */
+      return [pad + 'ZyVal ' + C名(st.name) + ' = zy_num(' + (类编号.get(st.name) ?? 0) + '.0);'];
+    }
   }
   return [pad + '/* 未支持语句 */'];
 }
 
-/** 生成函数定义 */
+/** 生成函数定义（普通函数） */
 function 生成函数(fn) {
   const 行 = [];
   const 名 = C名(fn.name);
   const 有可变 = fn.params.some((p) => p.variadic);
   行.push('static ZyVal ' + 名 + '(ZyVal *argv, int argc) {');
   行.push('    (void)argv; (void)argc;');
+  for (const l of 生成函数体(fn, '(ZyVal *argv, int argc)', null)) 行.push(l);
+  行.push('}');
+  return 行;
+}
+
+/** 生成方法函数（类成员）：签名多一个 自我 参数，内部用 zy_self 引用。 */
+function 生成方法函数(方法名: string, fn, 类名: string) {
+  const 行 = [];
+  const 名 = C名(方法名);
+  const C方法名 = C名(类名 + '_' + 方法名);
+  行.push('static ZyVal ' + C方法名 + '(ZyVal zy_self, ZyVal *argv, int argc) {');
+  for (const l of 生成函数体(fn, '(ZyVal zy_self, ZyVal *argv, int argc)', C方法名)) 行.push(l);
+  行.push('}');
+  return 行;
+}
+
+/** 生成函数体（参数绑定 + 语句 + 返回），供 生成函数/生成方法函数 共用。 */
+function 生成函数体(fn, 签名, 方法名) {
+  const 行 = [];
+  if (!方法名) 行.push('    (void)argv; (void)argc;');
   let 序号 = 0;
   for (const p of fn.params) {
     const pn = C名(p.name);
@@ -479,7 +524,6 @@ function 生成函数(fn) {
   }
   for (const s of fn.body) { for (const l of 生成语句(s, 1)) 行.push(l); }
   行.push('    return zy_null();');
-  行.push('}');
   return 行;
 }
 
@@ -489,6 +533,7 @@ export function 生成C程序(程序对象, 选项) {
   函数表 = new Map();
   for (const st of 程序对象.statements) {
     if (st.kind === '函数定义') 函数表.set(st.name, st.params);
+    if (st.kind === '类定义') 类编号.set(st.name, 类编号.size);
   }
   const 行 = [];
   行.push('/* 由中语编译器生成 —— 请勿手工编辑 */');
@@ -497,6 +542,15 @@ export function 生成C程序(程序对象, 选项) {
   for (const st of 程序对象.statements) {
     if (st.kind === '函数定义') 行.push('static ZyVal ' + C名(st.name) + '(ZyVal *argv, int argc);');
   }
+  for (const st of 程序对象.statements) {
+    if (st.kind === '类定义') {
+      for (const m of st.body) {
+        if (m.kind === '函数定义') {
+          行.push('static ZyVal ' + C名(st.name + '_' + m.name) + '(ZyVal zy_self, ZyVal *argv, int argc);');
+        }
+      }
+    }
+  }
   行.push('');
   for (const st of 程序对象.statements) {
     if (st.kind === '函数定义') {
@@ -504,8 +558,31 @@ export function 生成C程序(程序对象, 选项) {
       行.push('');
     }
   }
+  for (const st of 程序对象.statements) {
+    if (st.kind === '类定义') {
+      for (const m of st.body) {
+        if (m.kind === '函数定义') {
+          for (const l of 生成方法函数(m.name, m, st.name)) 行.push(l);
+          行.push('');
+        }
+      }
+    }
+  }
   行.push('int main(void) {');
   行.push('    zy_init();');
+  /* 类注册：分配编号 + 登记方法（父类编号用 -1 表示无父类） */
+  for (const st of 程序对象.statements) {
+    if (st.kind === '类定义') {
+      const id = 类编号.get(st.name) ?? 0;
+      const 父 = st.parent != null ? (类编号.get(st.parent) ?? -1) : -1;
+      行.push('    zy_class_add(' + id + ', ' + 父 + ');');
+      for (const m of st.body) {
+        if (m.kind === '函数定义') {
+          行.push('    zy_class_method(' + id + ', "' + m.name + '", ' + C名(st.name + '_' + m.name) + ');');
+        }
+      }
+    }
+  }
   for (const st of 程序对象.statements) {
     if (st.kind !== '函数定义') { for (const l of 生成语句(st, 1)) 行.push(l); }
   }

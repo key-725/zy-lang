@@ -867,6 +867,237 @@
       "detail": "系统错误信息(错误码?) → 文本",
       "documentation": "返回错误码对应的系统说明。",
       "insertText": "系统错误信息(${1:错误码})"
+    },
+    {
+      "label": "转JSON",
+      "kind": "Function",
+      "detail": "转JSON(值, 紧凑?) → 文本",
+      "documentation": "把值序列化为 JSON 文本（空→null、真/假→true/false、列表→数组、字典→对象）。第二个参数传「假」输出两空格缩进的美化格式。",
+      "insertText": "转JSON(${1:值}, ${2:紧凑})"
+    },
+    {
+      "label": "解析JSON",
+      "kind": "Function",
+      "detail": "解析JSON(文本) → 任意",
+      "documentation": "把 JSON 文本解析为语言值：对象→字典、数组→列表、数字/文本/布尔/空 原样还原。非法 JSON 抛类型错误。",
+      "insertText": "解析JSON(${1:文本})"
+    },
+    {
+      "label": "格式化",
+      "kind": "Function",
+      "detail": "格式化(模板, ...参数) → 文本",
+      "documentation": "按模板格式化文本。{} 按顺序取参数，{0}/{1} 按编号取参数，{名} 从第一个字典参数的该键取值，{{ }} 输出字面量大括号。",
+      "insertText": "格式化(${1:模板}, ${2:参数})"
+    },
+    {
+      "label": "补零",
+      "kind": "Function",
+      "detail": "补零(数值, 宽度?) → 文本",
+      "documentation": "把整数左侧用 0 补齐到指定宽度（默认 2），常用于日期与序号，例：补零(7, 3) → \"007\"。",
+      "insertText": "补零(${1:数值}, ${2:宽度})"
+    },
+    {
+      "label": "千分位",
+      "kind": "Function",
+      "detail": "千分位(数值, 分组位数?) → 文本",
+      "documentation": "给整数加千分位分隔符，第二个参数为每组位数（默认 3），例：千分位(1234567) → \"1,234,567\"。",
+      "insertText": "千分位(${1:数值}, ${2:分组位数})"
+    },
+    {
+      "label": "正则匹配",
+      "kind": "Function",
+      "detail": "正则匹配(文本, 模式) → 布尔",
+      "documentation": "判断文本是否匹配正则表达式（部分匹配即真）。模式用字符串书写，例：\"[0-9]+\"。",
+      "insertText": "正则匹配(${1:文本}, ${2:模式})"
+    },
+    {
+      "label": "正则查找",
+      "kind": "Function",
+      "detail": "正则查找(文本, 模式) → 列表",
+      "documentation": "返回正则表达式在文本中全部匹配到的子串列表；无匹配返回空列表。",
+      "insertText": "正则查找(${1:文本}, ${2:模式})"
+    },
+    {
+      "label": "正则替换",
+      "kind": "Function",
+      "detail": "正则替换(文本, 模式, 替换为) → 文本",
+      "documentation": "把文本中所有匹配正则表达式的部分替换为指定文本，替换文本中可用 $1/$2 引用分组。",
+      "insertText": "正则替换(${1:文本}, ${2:模式}, ${3:替换为})"
+    },
+    {
+      "label": "正则分组",
+      "kind": "Function",
+      "detail": "正则分组(文本, 模式) → 列表",
+      "documentation": "用正则表达式匹配一次，返回捕获列表（第 0 项为整体匹配，其后依次为各分组）；不匹配返回空。",
+      "insertText": "正则分组(${1:文本}, ${2:模式})"
+    },
+    {
+      "label": "当前时间戳",
+      "kind": "Function",
+      "detail": "当前时间戳() → 整数",
+      "documentation": "返回当前 Unix 时间戳（毫秒，自 1970-01-01 起的毫秒数）。",
+      "insertText": "当前时间戳()"
+    },
+    {
+      "label": "格式化时间",
+      "kind": "Function",
+      "detail": "格式化时间(时间戳, 格式?) → 文本",
+      "documentation": "把毫秒时间戳按格式转成文本，默认 \"YYYY-MM-DD HH:mm:ss\"；支持 YYYY/MM/DD/HH/mm/ss/SSS 占位符（本地时区）。",
+      "insertText": "格式化时间(${1:时间戳}, ${2:格式})"
+    },
+    {
+      "label": "时间差",
+      "kind": "Function",
+      "detail": "时间差(起点时间戳, 终点时间戳) → 整数",
+      "documentation": "返回两个毫秒时间戳之差的绝对值（毫秒）。",
+      "insertText": "时间差(${1:起点时间戳}, ${2:终点时间戳})"
+    },
+    {
+      "label": "去重",
+      "kind": "Function",
+      "detail": "去重(列表) → 列表",
+      "documentation": "去掉列表中的重复元素（深度相等比较），保留首次出现顺序。",
+      "insertText": "去重(${1:列表})"
+    },
+    {
+      "label": "交集",
+      "kind": "Function",
+      "detail": "交集(列表A, 列表B) → 列表",
+      "documentation": "返回同时出现在两个列表中的元素（保持 A 的顺序，结果不重复）。",
+      "insertText": "交集(${1:列表A}, ${2:列表B})"
+    },
+    {
+      "label": "差集",
+      "kind": "Function",
+      "detail": "差集(列表A, 列表B) → 列表",
+      "documentation": "返回在 A 中但不在 B 中的元素（保持 A 的顺序，结果不重复）。",
+      "insertText": "差集(${1:列表A}, ${2:列表B})"
+    },
+    {
+      "label": "并集",
+      "kind": "Function",
+      "detail": "并集(列表A, 列表B) → 列表",
+      "documentation": "返回两个列表的全部元素并去重（先 A 后 B，保留首次出现顺序）。",
+      "insertText": "并集(${1:列表A}, ${2:列表B})"
+    },
+    {
+      "label": "映射",
+      "kind": "Function",
+      "detail": "映射(列表, 函数) → 列表",
+      "documentation": "对列表每个元素调用函数，返回由返回值组成的新列表。函数作为参数传入（函数 名(项)：… 结束）。",
+      "insertText": "映射(${1:列表}, ${2:函数})"
+    },
+    {
+      "label": "筛选",
+      "kind": "Function",
+      "detail": "筛选(列表, 函数) → 列表",
+      "documentation": "保留使函数返回真值的元素，返回新列表。",
+      "insertText": "筛选(${1:列表}, ${2:函数})"
+    },
+    {
+      "label": "归约",
+      "kind": "Function",
+      "detail": "归约(列表, 函数, 初值?) → 任意",
+      "documentation": "用函数(累计, 当前) 从左到右折叠列表为单个值；省略初值时以首元素为初值，空列表无初值报参数错误。",
+      "insertText": "归约(${1:列表}, ${2:函数}, ${3:初值})"
+    },
+    {
+      "label": "分组",
+      "kind": "Function",
+      "detail": "分组(列表, 函数) → 字典",
+      "documentation": "按函数返回值分组，返回「组键 → 该组成员列表」的字典，组键由返回值转文本得到。",
+      "insertText": "分组(${1:列表}, ${2:函数})"
+    },
+    {
+      "label": "分割限次",
+      "kind": "Function",
+      "detail": "分割限次(文本, 分隔符, 次数?) → 列表",
+      "documentation": "按分隔符切分文本，最多切出指定段数（默认 1，即不切分），最后一段保留剩余全部内容，例：分割限次(\"a,b,c\", \",\", 2) → [\"a\", \"b,c\"]。",
+      "insertText": "分割限次(${1:文本}, ${2:分隔符}, ${3:次数})"
+    },
+    {
+      "label": "修剪",
+      "kind": "Function",
+      "detail": "修剪(文本) → 文本",
+      "documentation": "去掉文本首尾的空白字符（空格、制表符、换行），等价于 去空白。",
+      "insertText": "修剪(${1:文本})"
+    },
+    {
+      "label": "重复拼接",
+      "kind": "Function",
+      "detail": "重复拼接(文本, 次数) → 文本",
+      "documentation": "把文本重复指定次数后拼接，等价于 重复文本。",
+      "insertText": "重复拼接(${1:文本}, ${2:次数})"
+    },
+    {
+      "label": "抛出错误",
+      "kind": "Function",
+      "detail": "抛出错误(类型, 消息) → 空",
+      "documentation": "按指定错误类型创建错误对象并立刻抛出，例：抛出错误(\"用户错误\", \"参数不合法\")。类型取值见 错误类型表()。",
+      "insertText": "抛出错误(${1:类型}, ${2:消息})"
+    },
+    {
+      "label": "新建错误",
+      "kind": "Function",
+      "detail": "新建错误(类型, 消息) → 异常",
+      "documentation": "只创建错误对象而不抛出，便于返回、传递或延迟抛出；可用 抛出 语句抛出它。",
+      "insertText": "新建错误(${1:类型}, ${2:消息})"
+    },
+    {
+      "label": "错误类型表",
+      "kind": "Function",
+      "detail": "错误类型表() → 列表",
+      "documentation": "返回全部可用的错误类型名列表（如 类型错误/数值错误/索引错误/输入输出错误/参数错误/模块错误/用户错误）。",
+      "insertText": "错误类型表()"
+    },
+    {
+      "label": "是错误",
+      "kind": "Function",
+      "detail": "是错误(值) → 布尔",
+      "documentation": "判断值是否为错误对象（供 捕获 后分支处理）。",
+      "insertText": "是错误(${1:值})"
+    },
+    {
+      "label": "排序按",
+      "kind": "Function",
+      "detail": "排序按(列表, 函数, 降序?) → 列表",
+      "documentation": "按函数返回的键排序，返回新列表（不改动原列表）；第三个参数传「真」为降序。例：排序按(人员, 取年龄)。",
+      "insertText": "排序按(${1:列表}, ${2:函数}, ${3:降序})"
+    },
+    {
+      "label": "字典合并",
+      "kind": "Function",
+      "detail": "字典合并(字典A, 字典B) → 字典",
+      "documentation": "合并两个字典为新的字典，同名键以 B 覆盖 A，入参字典不被修改。",
+      "insertText": "字典合并(${1:字典A}, ${2:字典B})"
+    },
+    {
+      "label": "展开",
+      "kind": "Function",
+      "detail": "展开(列表) → 列表",
+      "documentation": "把列表里嵌套的列表展开一层，非列表元素原样保留。例：展开([[1,2],[3],4]) → [1, 2, 3, 4]。",
+      "insertText": "展开(${1:列表})"
+    },
+    {
+      "label": "进制转换",
+      "kind": "Function",
+      "detail": "进制转换(整数, 进制?) → 文本",
+      "documentation": "把整数转为指定进制（2–36，默认 10）的文本，负数保留负号。例：进制转换(255, 16) → \"ff\"。",
+      "insertText": "进制转换(${1:整数}, ${2:进制})"
+    },
+    {
+      "label": "随机打乱",
+      "kind": "Function",
+      "detail": "随机打乱(列表) → 列表",
+      "documentation": "把列表元素随机重新排列（原地修改并返回该列表）。",
+      "insertText": "随机打乱(${1:列表})"
+    },
+    {
+      "label": "查找全部",
+      "kind": "Function",
+      "detail": "查找全部(文本, 子串) → 列表",
+      "documentation": "返回子串在文本中所有出现位置的列表（从左到右，允许连续重叠匹配时为不重叠位置）；子串为空返回空列表。",
+      "insertText": "查找全部(${1:文本}, ${2:子串})"
     }
   ]
 }

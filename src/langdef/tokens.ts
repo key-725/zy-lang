@@ -20,9 +20,9 @@ export const KEYWORDS = [
 ] as const;
 
 /** 语言版本（语义化：主.次.修订）。语法扩展时递增次版本号。 */
-export const LANG_VERSION = '0.4.0' as const;
+export const LANG_VERSION = '0.5.0' as const;
 /** 新增语法里程碑；保留 LANG_VERSION 供旧版工具与 0.2 程序使用。 */
-export const SYNTAX_VERSION = '0.4.0' as const;
+export const SYNTAX_VERSION = '0.5.0' as const;
 
 /** 布尔字面量与空值的关键字子集（解析器用） */
 export const TRUE_KW = '真';

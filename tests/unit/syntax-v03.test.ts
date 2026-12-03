@@ -17,7 +17,7 @@ function 跑(源码: string): string {
 }
 
 test('v0.3 语法版本', () => {
-  assert.equal(SYNTAX_VERSION, '0.4.0');
+  assert.equal(SYNTAX_VERSION, '0.5.0');
 });
 
 test('符号与中文运算符归一化，兼容复合赋值', () => {
